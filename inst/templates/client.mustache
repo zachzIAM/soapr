@@ -24,6 +24,10 @@ Client <- R6::R6Class(
     service_name = NULL,
     #' @field port_name The name of the selected port.
     port_name = NULL,
+    #' @field last_request List with details of the most recent outgoing request.
+    last_request = NULL,
+    #' @field last_response List with raw response and parsed XML of the most recent response.
+    last_response = NULL,
 
     #' @description
     #' Initialize the client.
@@ -61,6 +65,8 @@ Client <- R6::R6Class(
       self$config <- config
       self$transport <- transport
       self$types <- TypeFactory$new()
+      self$last_request <- NULL
+      self$last_response <- NULL
     },
 
     #' @description
@@ -68,6 +74,13 @@ Client <- R6::R6Class(
     #' @param header An xml_node representing the header.
     add_header = function(header) {
       self$headers <- c(self$headers, list(header))
+      invisible(self)
+    },
+
+    #' @description
+    #' Clear all attached SOAP headers.
+    clear_headers = function() {
+      self$headers <- list()
       invisible(self)
     },
     {{#operations}}
@@ -116,16 +129,36 @@ Client <- R6::R6Class(
         build_xml_node(op_node, arg_name, args[[arg_name]])
       }
 
-      ct <- build_soap_content_type(action = action, soap_version = soap_version)
+      action_val <- if (is.null(action) || length(action) == 0L || is.na(action)) "" else action
+      ct <- build_soap_content_type(action = action_val, soap_version = soap_version)
+      req_headers <- if (identical(soap_version, "1.2")) {
+        list("Content-Type" = ct)
+      } else {
+        list("Content-Type" = ct, SOAPAction = action_val)
+      }
+      if (is.list(self$config) && !is.null(self$config$headers)) {
+        req_headers <- c(as.list(self$config$headers), req_headers)
+      }
+      body_xml <- as.character(envelope)
+
+      self$last_response <- NULL
+      self$last_request <- list(
+        url = self$url,
+        action = action_val,
+        soap_version = soap_version,
+        headers = req_headers,
+        body = body_xml
+      )
+
       if (!is.null(self$transport)) {
         req_config <- build_transport_config(self$config, action = action, soap_version = soap_version)
-        response <- self$transport(self$url, action, as.character(envelope), req_config, self$handle)
+        response <- self$transport(self$url, action, body_xml, req_config, self$handle)
       } else if (identical(soap_version, "1.2")) {
         response <- httr::POST(
           url = self$url,
           handle = self$handle,
           httr::content_type(ct),
-          body = as.character(envelope),
+          body = body_xml,
           config = self$config
         )
       } else {
@@ -134,12 +167,19 @@ Client <- R6::R6Class(
           handle = self$handle,
           httr::add_headers(SOAPAction = action),
           httr::content_type(ct),
-          body = as.character(envelope),
+          body = body_xml,
           config = self$config
         )
       }
+
+      parsed_xml <- tryCatch(deserialize_response(response), error = function(e) NULL)
+      self$last_response <- list(
+        response = response,
+        xml = parsed_xml
+      )
+
       handle_fault(response)
-      content <- deserialize_response(response)
+      content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response)
       extract_response_object(content, get_schema(), self$types)
     }{{^last}},{{/last}}
     {{/operations}}

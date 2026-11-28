@@ -264,6 +264,14 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       expect_identical(attr(dyn_res, "soap_type"), attr(stat_res, "soap_type"))
       expect_identical(attr(dyn_res, "soap_attrs"), attr(stat_res, "soap_attrs"))
       expect_equal(dyn_res, stat_res)
+      expect_identical(svc$client$last_request, stat_client$last_request)
+      expect_identical(svc$client$last_response$response, stat_client$last_response$response)
+      expect_s3_class(svc$client$last_response$xml, "xml_document")
+      expect_s3_class(stat_client$last_response$xml, "xml_document")
+      expect_identical(
+        as.character(svc$client$last_response$xml),
+        as.character(stat_client$last_response$xml)
+      )
       expect_true(bit64::is.integer64(stat_res$SequenceId))
       expect_s3_class(stat_res$ProcessedDate, "Date")
       expect_s3_class(stat_res$ProcessedAt, "POSIXct")
@@ -387,6 +395,24 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       expect_identical(dyn_cond12$detail, "Bad TagItem")
       expect_identical(dyn_cond12$soap_version, "1.2")
       expect_identical(dyn_cond12, stat_cond12)
+      expect_identical(svc$client$last_request, stat_client$last_request)
+      expect_identical(svc$client$last_response$response, stat_client$last_response$response)
+      expect_s3_class(svc$client$last_response$xml, "xml_document")
+      expect_identical(
+        as.character(svc$client$last_response$xml),
+        as.character(stat_client$last_response$xml)
+      )
+
+      # 5b. clear_headers() parity
+      expect_identical(svc$client$clear_headers(), svc$client)
+      expect_identical(stat_client$clear_headers(), stat_client)
+      expect_length(svc$client$headers, 0L)
+      expect_length(stat_client$headers, 0L)
+      state$next_response <- build_parity_response("http://example.com/parity/endpoint", response_single_xml)
+      svc$client$SubmitItem(Payload = dyn_empty_payload)
+      stat_client$SubmitItem(Payload = stat_empty_payload)
+      expect_false(grepl("<soap:Header>", svc$client$last_request$body))
+      expect_identical(svc$client$last_request, stat_client$last_request)
 
       # 6. Non-XML HTTP 500 error parity (no stray warning or debug log)
       state$next_response <- build_parity_response(

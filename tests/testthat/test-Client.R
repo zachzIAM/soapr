@@ -226,3 +226,80 @@ test_that("Client$call_operation() does not call wsdl$get_type_definitions()", {
   )
   expect_equal(wsdl$get_type_defs_calls, 0L)
 })
+
+test_that("Client records last_request/last_response and clear_headers() resets headers", {
+  wsdl_path <- testthat::test_path("testdata/valid_wsdls/BDTInteractive.xml")
+  wsdl <- WSDLParser$new(wsdl_path)
+  factory <- Factory$new(wsdl)
+  port_def <- wsdl$get_services()[[1]]$ports[[1]]
+
+  state <- new.env(parent = emptyenv())
+  state$mode <- "ok"
+
+  mock_transport <- function(url, handle, body, ...) {
+    if (identical(state$mode, "error")) {
+      stop("Transport failure")
+    }
+    resp_xml <- if (identical(state$mode, "fault")) {
+      paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        "<soap:Body><soap:Fault>",
+        "<faultcode>soap:Server</faultcode>",
+        "<faultstring>Invalid credentials</faultstring>",
+        "</soap:Fault></soap:Body></soap:Envelope>"
+      )
+    } else {
+      paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><LoginResponse xmlns="http://barra.com/cp/bdti" /></soap:Body>',
+        "</soap:Envelope>"
+      )
+    }
+    structure(
+      list(
+        url = url,
+        status_code = if (identical(state$mode, "fault")) 500L else 200L,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        content = charToRaw(resp_xml)
+      ),
+      class = "response"
+    )
+  }
+
+  client <- Client$new(wsdl, port_def, factory, transport = mock_transport)
+  expect_null(client$last_request)
+  expect_null(client$last_response)
+
+  hdr <- xml2::xml_new_root("tns:AuthToken", "xmlns:tns" = "http://barra.com/cp/bdti")
+  xml2::xml_text(hdr) <- "tok-1"
+  expect_identical(client$add_header(hdr), client)
+  expect_length(client$headers, 1L)
+
+  client$Login(User = "u", Password = "p", Client = "c")
+  expect_identical(client$last_request$url, port_def$location)
+  expect_identical(client$last_request$soap_version, "1.1")
+  expect_identical(client$last_request$headers[["Content-Type"]], "text/xml; charset=utf-8")
+  expect_true("SOAPAction" %in% names(client$last_request$headers))
+  expect_match(client$last_request$body, "<soap:Header>.*AuthToken.*tok-1.*</soap:Header>")
+  expect_s3_class(client$last_response$response, "response")
+  expect_s3_class(client$last_response$xml, "xml_document")
+
+  expect_identical(client$clear_headers(), client)
+  expect_length(client$headers, 0L)
+
+  state$mode <- "fault"
+  expect_error(
+    client$Login(User = "bad", Password = "bad", Client = "c"),
+    class = "soap_fault"
+  )
+  expect_false(grepl("<soap:Header>", client$last_request$body))
+  expect_s3_class(client$last_response$response, "response")
+  expect_equal(client$last_response$response$status_code, 500L)
+  expect_s3_class(client$last_response$xml, "xml_document")
+  expect_false(inherits(xml2::xml_find_first(client$last_response$xml, ".//*[local-name()='Fault']"), "xml_missing"))
+
+  state$mode <- "error"
+  expect_error(client$Login(User = "u2", Password = "p2", Client = "c2"), "Transport failure")
+  expect_match(client$last_request$body, "<User>u2</User>")
+  expect_null(client$last_response)
+})

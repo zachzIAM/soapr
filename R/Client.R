@@ -25,6 +25,10 @@ Client <- R6::R6Class(
     transport = NULL,
     #' @field headers List of SOAP headers.
     headers = NULL,
+    #' @field last_request List with details of the most recent outgoing request.
+    last_request = NULL,
+    #' @field last_response List with raw response and parsed XML of the most recent response.
+    last_response = NULL,
     #' @field verbose Logical, whether to print debug info.
     verbose = FALSE,
 
@@ -63,6 +67,8 @@ Client <- R6::R6Class(
       )
       self$transport <- transport
       self$headers <- list()
+      self$last_request <- NULL
+      self$last_response <- NULL
 
       # Dynamically add methods for each operation
       for (op in self$operations) {
@@ -75,6 +81,14 @@ Client <- R6::R6Class(
     #' @param node An xml_node object representing the header.
     add_header = function(node) {
       self$headers <- c(self$headers, list(node))
+      invisible(self)
+    },
+
+    #' @description
+    #' Clear all attached SOAP headers.
+    clear_headers = function() {
+      self$headers <- list()
+      invisible(self)
     },
 
     #' @description
@@ -208,13 +222,30 @@ Client <- R6::R6Class(
         print(envelope)
       }
 
-      ct <- soap_content_type(action = op$action, soap_version = soap_version)
+      action <- if (is.null(op$action) || length(op$action) == 0L || is.na(op$action)) "" else op$action
+      ct <- soap_content_type(action = action, soap_version = soap_version)
+      req_headers <- if (identical(soap_version, "1.2")) {
+        list("Content-Type" = ct)
+      } else {
+        list("Content-Type" = ct, SOAPAction = action)
+      }
+      body_xml <- as.character(envelope)
+
+      self$last_response <- NULL
+      self$last_request <- list(
+        url = self$port_def$location,
+        action = action,
+        soap_version = soap_version,
+        headers = req_headers,
+        body = body_xml
+      )
+
       if (identical(soap_version, "1.2")) {
         response <- self$transport(
           url = self$port_def$location,
           handle = self$handle,
           httr::content_type(ct),
-          body = as.character(envelope)
+          body = body_xml
         )
       } else {
         response <- self$transport(
@@ -222,15 +253,21 @@ Client <- R6::R6Class(
           handle = self$handle,
           httr::add_headers(SOAPAction = op$action),
           httr::content_type(ct),
-          body = as.character(envelope)
+          body = body_xml
         )
       }
+
+      parsed_xml <- tryCatch(self$serializer$deserialize_response(response), error = function(e) NULL)
+      self$last_response <- list(
+        response = response,
+        xml = parsed_xml
+      )
 
       # Check for SOAP Fault
       self$handle_fault(response)
 
       # Parse Response
-      content <- self$serializer$deserialize_response(response)
+      content <- if (!is.null(parsed_xml)) parsed_xml else self$serializer$deserialize_response(response)
       if (self$verbose && inherits(content, "xml_node")) {
         cat("Response XML:\n")
         print(content)
