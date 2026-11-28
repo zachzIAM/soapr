@@ -1,3 +1,8 @@
+# soapr 0.7.0 (2026-11-28)
+
+### Features
+- add interactive print() and describe_*() inspection methods (074e6bf)
+
 # soapr 0.6.0 (2026-11-28)
 
 ### Features
