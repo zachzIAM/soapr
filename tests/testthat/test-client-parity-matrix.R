@@ -406,3 +406,28 @@ test_that("dynamic and static clients achieve full request, deserialization, and
     })
   }
 })
+
+test_that("R/utils.R and inst/templates/runtime.R canonical runtime functions stay in sync", {
+  runtime_path <- system.file("templates", "runtime.R", package = "soapr")
+  expect_true(nzchar(runtime_path) && file.exists(runtime_path))
+
+  runtime_env <- new.env(parent = baseenv())
+  sys.source(runtime_path, envir = runtime_env)
+  pkg_ns <- asNamespace("soapr")
+
+  fn_names <- ls(runtime_env)
+  ns_soap_fns <- ls(pkg_ns, pattern = "^(soap_|is_xml_missing$)")
+  expect_gt(length(fn_names), 10L)
+  expect_setequal(fn_names, ns_soap_fns)
+
+  for (fn_name in fn_names) {
+    expect_true(
+      exists(fn_name, envir = pkg_ns, inherits = FALSE),
+      info = sprintf("Missing canonical runtime function '%s' in soapr namespace", fn_name)
+    )
+    rt_fn <- get(fn_name, envir = runtime_env)
+    ns_fn <- get(fn_name, envir = pkg_ns)
+    expect_identical(formals(ns_fn), formals(rt_fn), info = fn_name)
+    expect_identical(deparse(body(ns_fn)), deparse(body(rt_fn)), info = fn_name)
+  }
+})
