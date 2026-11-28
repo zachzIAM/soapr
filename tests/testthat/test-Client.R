@@ -120,3 +120,109 @@ test_that("Client handles SOAP Faults correctly", {
     "SOAP Fault: \\[soap:Server\\] Invalid credentials"
   )
 })
+
+test_that("Client$call_operation() does not call wsdl$get_type_definitions()", {
+  wsdl_xml <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:tns="http://example.org/test" ',
+    'xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'targetNamespace="http://example.org/test">',
+    "<wsdl:types>",
+    '<xsd:schema targetNamespace="http://example.org/test" elementFormDefault="qualified">',
+    '<xsd:simpleType name="ModeEnum">',
+    '<xsd:restriction base="xsd:string">',
+    '<xsd:enumeration value="FAST"/>',
+    '<xsd:enumeration value="SAFE"/>',
+    "</xsd:restriction>",
+    "</xsd:simpleType>",
+    '<xsd:element name="RunTask">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="TaskId" type="xsd:string"/>',
+    '<xsd:element name="Mode" type="tns:ModeEnum"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    '<xsd:element name="RunTaskResponse">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Status" type="xsd:string"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    "</xsd:schema>",
+    "</wsdl:types>",
+    '<wsdl:message name="RunTaskIn"><wsdl:part name="parameters" element="tns:RunTask"/></wsdl:message>',
+    '<wsdl:message name="RunTaskOut"><wsdl:part name="parameters" element="tns:RunTaskResponse"/></wsdl:message>',
+    '<wsdl:portType name="TestPortType">',
+    '<wsdl:operation name="RunTask">',
+    '<wsdl:input message="tns:RunTaskIn"/>',
+    '<wsdl:output message="tns:RunTaskOut"/>',
+    "</wsdl:operation>",
+    "</wsdl:portType>",
+    '<wsdl:binding name="TestBinding" type="tns:TestPortType">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<wsdl:operation name="RunTask">',
+    '<soap:operation soapAction="http://example.org/test/RunTask" style="document"/>',
+    '<wsdl:input><soap:body use="literal"/></wsdl:input>',
+    '<wsdl:output><soap:body use="literal"/></wsdl:output>',
+    "</wsdl:operation>",
+    "</wsdl:binding>",
+    '<wsdl:service name="TestService">',
+    '<wsdl:port name="TestPort" binding="tns:TestBinding">',
+    '<soap:address location="http://example.org/test"/>',
+    "</wsdl:port>",
+    "</wsdl:service>",
+    "</wsdl:definitions>"
+  )
+  wsdl_file <- tempfile(fileext = ".wsdl")
+  writeLines(wsdl_xml, wsdl_file)
+  on.exit(unlink(wsdl_file), add = TRUE)
+
+  SpyWSDLParser <- R6::R6Class(
+    "SpyWSDLParser",
+    inherit = WSDLParser,
+    public = list(
+      get_type_defs_calls = 0L,
+      get_type_definitions = function() {
+        self$get_type_defs_calls <- self$get_type_defs_calls + 1L
+        super$get_type_definitions()
+      }
+    )
+  )
+
+  wsdl <- SpyWSDLParser$new(wsdl_file)
+  factory <- Factory$new(wsdl)
+  expect_equal(wsdl$get_type_defs_calls, 1L)
+
+  mock_transport <- function(url, handle, body, ...) {
+    response_xml <- paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      "<soap:Body>",
+      '<RunTaskResponse xmlns="http://example.org/test"><Status>OK</Status></RunTaskResponse>',
+      "</soap:Body>",
+      "</soap:Envelope>"
+    )
+    structure(
+      list(
+        url = url,
+        status_code = 200,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        content = charToRaw(response_xml)
+      ),
+      class = "response"
+    )
+  }
+
+  port_def <- wsdl$get_services()[[1]]$ports[[1]]
+  client <- Client$new(wsdl, port_def, factory, transport = mock_transport)
+
+  wsdl$get_type_defs_calls <- 0L
+  result <- client$RunTask(TaskId = "T-1", Mode = "FAST")
+  expect_equal(result$Status, "OK")
+  expect_equal(wsdl$get_type_defs_calls, 0L)
+
+  expect_error(
+    client$RunTask(TaskId = "T-1", Mode = "INVALID"),
+    "Invalid value 'INVALID' for argument 'Mode'"
+  )
+  expect_equal(wsdl$get_type_defs_calls, 0L)
+})
