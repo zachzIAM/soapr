@@ -324,14 +324,14 @@ test_that("Client supports httr2 config hooks (function and list) and with_mocke
     config = function(req) {
       req |>
         httr2::req_timeout(12) |>
-        httr2::req_headers(Authorization = "Bearer secret")
+        httr2::req_headers(`X-Custom-Header` = "custom-val")
     }
   )
   client_fn$Login(User = "u", Password = "p", Client = "c")
   expect_s3_class(captured_req, "httr2_request")
   expect_identical(captured_req$options$timeout_ms, 12000)
-  expect_identical(captured_req$headers[["Authorization"]], "Bearer secret")
-  expect_identical(client_fn$last_request$headers[["Authorization"]], "Bearer secret")
+  expect_identical(captured_req$headers[["X-Custom-Header"]], "custom-val")
+  expect_identical(client_fn$last_request$headers[["X-Custom-Header"]], "custom-val")
 
   # 2. List-based declarative config
   client_list <- Client$new(
@@ -343,16 +343,31 @@ test_that("Client supports httr2 config hooks (function and list) and with_mocke
       timeout = 8,
       headers = list(`X-Trace-Id` = "abc-123"),
       options = list(ssl_verifypeer = 0L),
+      proxy = list(url = "http://proxy.local", port = 8080L),
       retry = list(max_tries = 2L)
     )
   )
   client_list$Login(User = "u", Password = "p", Client = "c")
   expect_identical(captured_req$options$timeout_ms, 8000)
   expect_identical(captured_req$options$ssl_verifypeer, 0L)
+  expect_identical(captured_req$options$proxy, "http://proxy.local")
+  expect_identical(captured_req$options$proxyport, 8080L)
   expect_identical(captured_req$headers[["X-Trace-Id"]], "abc-123")
   expect_identical(captured_req$policies$retry_max_tries, 2L)
 
-  # 3. Invalid config modifier return errors cleanly
+  # 3. Invalid config value or modifier return errors cleanly
+  client_bad_type <- Client$new(
+    wsdl,
+    port_def,
+    factory,
+    transport = mock_transport,
+    config = "invalid-config"
+  )
+  expect_error(
+    client_bad_type$Login(User = "u", Password = "p", Client = "c"),
+    "config must be NULL, a function, or a list"
+  )
+
   client_bad_cfg <- Client$new(
     wsdl,
     port_def,

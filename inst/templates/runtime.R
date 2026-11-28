@@ -221,6 +221,10 @@ soap_build_request <- function(
   req <- httr2::req_body_raw(req, body_xml, type = ct)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
 
+  if (!is.null(config) && !is.function(config) && !is.list(config)) {
+    stop("config must be NULL, a function, or a list", call. = FALSE)
+  }
+
   if (is.function(config)) {
     req <- config(req)
     if (!inherits(req, "httr2_request")) {
@@ -230,7 +234,7 @@ soap_build_request <- function(
     if (!is.null(config$headers) && length(config$headers) > 0L) {
       req <- do.call(httr2::req_headers, c(list(.req = req), as.list(config$headers)))
     }
-    if (!is.null(config$timeout)) {
+    if (!is.null(config$timeout) && length(config$timeout) == 1L && !is.na(config$timeout)) {
       req <- httr2::req_timeout(req, config$timeout)
     }
     if (!is.null(config$options) && length(config$options) > 0L) {
