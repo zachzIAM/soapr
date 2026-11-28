@@ -145,6 +145,29 @@ sec_header <- WSSecurity$new()$username_token(
 client$add_header(sec_header)
 ```
 
+### Authenticated WSDL / XSD Fetching & Disk Caching
+
+Remote WSDLs and imported `<xsd:import>` / `<xsd:include>` schemas behind auth headers, corporate proxies, or custom TLS settings accept `httr2` `config`, `fetcher`/`transport`, and optional disk caching (`cache_dir`, off by default):
+
+```r
+wsdl <- WSDLParser$new(
+  "https://corp.example.com/service?wsdl",
+  config = function(req) {
+    req |>
+      httr2::req_auth_basic("myuser", "mypassword") |>
+      httr2::req_proxy("http://proxy.corp", port = 8080L)
+  },
+  cache_dir = tools::R_user_dir("soapr", "cache")
+)
+
+# Or pass directly through Service$new()
+svc <- Service$new(
+  "https://corp.example.com/service?wsdl",
+  config = list(headers = list(Authorization = "Bearer token")),
+  cache_dir = tempdir()
+)
+```
+
 ### Mock Transport Testing
 
 Inject custom transports in unit tests to inspect outgoing XML envelopes/headers and return mocked HTTP responses offline:

@@ -243,3 +243,128 @@ test_that("WSDLParser resolves remote URL imports and breaks circular imports cl
   expect_identical(state$calls[["https://example.org/api/v1/domain.xsd"]], 1L)
   expect_identical(state$calls[["https://example.org/api/common/base.xsd"]], 1L)
 })
+
+test_that("WSDLParser applies auth config, fetcher, and disk caching across remote WSDL and imported XSDs", {
+  root_url <- "https://secure.example.org/services/orders/OrderService.wsdl"
+  domain_url <- "https://secure.example.org/services/schemas/domain.xsd"
+  shared_url <- "https://secure.example.org/services/common/shared.xsd"
+
+  docs <- list()
+  docs[[root_url]] <- '<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:tns="https://secure.example.org/orders"
+             xmlns:dom="https://secure.example.org/domain"
+             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+             targetNamespace="https://secure.example.org/orders">
+  <types>
+    <xsd:schema targetNamespace="https://secure.example.org/orders" elementFormDefault="qualified">
+      <xsd:import namespace="https://secure.example.org/domain" schemaLocation="../schemas/domain.xsd"/>
+      <xsd:element name="GetOrder">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="Order" type="dom:SecureOrder"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="GetOrderResponse">
+        <xsd:complexType>
+          <xsd:sequence><xsd:element name="Ok" type="xsd:boolean"/></xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+  <message name="GetOrderIn"><part name="parameters" element="tns:GetOrder"/></message>
+  <message name="GetOrderOut"><part name="parameters" element="tns:GetOrderResponse"/></message>
+  <portType name="OrderPortType">
+    <operation name="GetOrder">
+      <input message="tns:GetOrderIn"/>
+      <output message="tns:GetOrderOut"/>
+    </operation>
+  </portType>
+  <binding name="OrderBinding" type="tns:OrderPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="GetOrder">
+      <soap:operation soapAction="https://secure.example.org/orders/GetOrder"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="OrderService">
+    <port name="OrderPort" binding="tns:OrderBinding">
+      <soap:address location="https://secure.example.org/soap"/>
+    </port>
+  </service>
+</definitions>'
+
+  docs[[domain_url]] <- '<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:dom="https://secure.example.org/domain"
+            targetNamespace="https://secure.example.org/domain"
+            elementFormDefault="qualified">
+  <xsd:include schemaLocation="../common/shared.xsd"/>
+  <xsd:complexType name="SecureOrder">
+    <xsd:sequence>
+      <xsd:element name="Id" type="xsd:string"/>
+      <xsd:element name="Tier" type="dom:OrderTier"/>
+    </xsd:sequence>
+  </xsd:complexType>
+</xsd:schema>'
+
+  docs[[shared_url]] <- '<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            elementFormDefault="qualified">
+  <xsd:simpleType name="OrderTier">
+    <xsd:restriction base="xsd:string">
+      <xsd:enumeration value="GOLD"/>
+      <xsd:enumeration value="STANDARD"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+</xsd:schema>'
+
+  requests <- list()
+  mock_fetcher <- function(req) {
+    requests[[length(requests) + 1L]] <<- req
+    xml <- docs[[req$url]]
+    if (is.null(xml)) {
+      return(httr2::response(status_code = 404L, url = req$url))
+    }
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list("Content-Type" = "text/xml; charset=utf-8"),
+      body = charToRaw(enc2utf8(xml))
+    )
+  }
+
+  cache_dir <- tempfile("soapr_multi_cache_")
+  on.exit(unlink(cache_dir, recursive = TRUE), add = TRUE)
+
+  parser1 <- WSDLParser$new(
+    root_url,
+    config = list(
+      headers = list("X-Client-Token" = "tok-123"),
+      options = list(ssl_verifypeer = 0L)
+    ),
+    fetcher = mock_fetcher,
+    cache_dir = cache_dir
+  )
+
+  expect_length(requests, 3L)
+  expect_identical(vapply(requests, `[[`, character(1), "url"), c(root_url, domain_url, shared_url))
+  expect_true(all(vapply(requests, function(r) identical(r$headers[["X-Client-Token"]], "tok-123"), logical(1))))
+  expect_true(all(vapply(requests, function(r) identical(r$options$ssl_verifypeer, 0L), logical(1))))
+
+  types1 <- parser1$get_type_definitions()
+  expect_true(all(c("GetOrder", "SecureOrder", "OrderTier") %in% names(types1)))
+  expect_identical(types1[["OrderTier"]]$values, c("GOLD", "STANDARD"))
+
+  # Second load from cache performs zero network requests across WSDL and all XSDs
+  parser2 <- WSDLParser$new(
+    root_url,
+    fetcher = function(req) stop("Unexpected remote fetch on cached WSDL/XSD load: ", req$url),
+    cache_dir = cache_dir
+  )
+  expect_identical(names(parser2$get_type_definitions()), names(types1))
+  expect_length(list.files(cache_dir, pattern = "\\.xml$"), 3L)
+})

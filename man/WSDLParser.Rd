@@ -24,6 +24,12 @@ Parses a WSDL file to extract services, ports, operations, and types.
 
 \item{\code{schema_loader}}{Optional custom loader function(uri) for resolving external schemas.}
 
+\item{\code{config}}{Optional httr2 request modifier function or configuration list.}
+
+\item{\code{fetcher}}{Optional transport function taking an httr2_request for remote WSDLs/XSDs.}
+
+\item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL/XSD files.}
+
 \item{\code{element_form_default}}{The elementFormDefault value (qualified/unqualified).}
 
 \item{\code{attribute_form_default}}{The attributeFormDefault value (qualified/unqualified).}
@@ -57,7 +63,13 @@ Parses a WSDL file to extract services, ports, operations, and types.
 \subsection{Method \code{new()}}{
 Initialize the WSDLParser.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$new(path_or_url, schema_loader = NULL)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$new(
+  path_or_url,
+  schema_loader = NULL,
+  config = NULL,
+  fetcher = NULL,
+  cache_dir = NULL
+)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -66,6 +78,16 @@ Initialize the WSDLParser.
 \item{\code{path_or_url}}{Path or URL to the WSDL file.}
 
 \item{\code{schema_loader}}{Optional function taking a URI/path and returning an xml_document or XML string.}
+
+\item{\code{config}}{Optional \code{httr2} request modifier function or configuration list
+used when fetching remote WSDLs and external XSD schemas.}
+
+\item{\code{fetcher}}{Optional transport function taking an \code{httr2_request} and returning an
+\code{httr2_response} (or an \code{xml_document} / XML string); defaults to
+\code{httr2::req_perform}.}
+
+\item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL and XSD documents
+on disk keyed by URL (default: \code{NULL}, disabled).}
 }
 \if{html}{\out{</div>}}
 }

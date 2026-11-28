@@ -17,7 +17,8 @@ Imports:
     bit64,
     whisker,
     roxygen2,
-    purrr
+    purrr,
+    tools
 Suggests:
     testthat (>= 3.0.0),
     knitr,

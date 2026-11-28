@@ -7,6 +7,7 @@
 #' @importFrom purrr `%||%`
 #' @importFrom roxygen2 roxygenise
 #' @importFrom bit64 as.integer64
+#' @importFrom tools md5sum
 #' @importFrom whisker whisker.render
 #' @importFrom xml2 xml_missing
 ## usethis namespace: end
