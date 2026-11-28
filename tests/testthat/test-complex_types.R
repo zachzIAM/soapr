@@ -23,7 +23,8 @@ test_that("Complex types are parsed and generated correctly", {
   portfolio$Pos <- list(pos)
 
   # Mock transport
-  mock_transport <- function(url, handle, body, ...) {
+  mock_transport <- function(req) {
+    body <- req$body$data
     expect_true(grepl('Type="HOLDINGS"', body))
     expect_true(grepl('PortfolioCurrency="USD"', body))
     # No tns: prefix anymore
@@ -32,13 +33,12 @@ test_that("Complex types are parsed and generated correctly", {
         grepl('<MID [^>]*ID="AAPL" IDType="TICKER"[^>]* />', body)
     )
 
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(
-          '
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(
+        '
                     <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                         <soap:Body>
                             <SetAdHocPortfolioResponse xmlns="http://barra.com/cp/bdti">
@@ -47,9 +47,7 @@ test_that("Complex types are parsed and generated correctly", {
                         </soap:Body>
                     </soap:Envelope>
                 '
-        )
-      ),
-      class = "response"
+      )
     )
   }
 

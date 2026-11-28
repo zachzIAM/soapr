@@ -96,7 +96,7 @@ Deserialize a response object to an XML document.
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{response}}{The httr response object.}
+\item{\code{response}}{An \code{httr2_response} object.}
 }
 \if{html}{\out{</div>}}
 }

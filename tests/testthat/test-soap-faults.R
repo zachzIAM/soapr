@@ -30,7 +30,7 @@ test_that("SOAP Fault Handling", {
   )
 
   # Mock Transport for SOAP 1.1 Fault
-  mock_transport_fault11 <- function(url, handle, body, ...) {
+  mock_transport_fault11 <- function(req) {
     response_xml <- '
     <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
       <soap:Body>
@@ -44,14 +44,11 @@ test_that("SOAP Fault Handling", {
       </soap:Body>
     </soap:Envelope>'
 
-    structure(
-      list(
-        url = url,
-        status_code = 500,
-        headers = list(`Content-Type` = "text/xml"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 500L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml"),
+      body = charToRaw(response_xml)
     )
   }
 
@@ -69,7 +66,7 @@ test_that("SOAP Fault Handling", {
   )
 
   # Mock Transport for SOAP 1.2 Fault
-  mock_transport_fault12 <- function(url, handle, body, ...) {
+  mock_transport_fault12 <- function(req) {
     response_xml <- '
     <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
       <env:Body>
@@ -87,14 +84,11 @@ test_that("SOAP Fault Handling", {
       </env:Body>
     </env:Envelope>'
 
-    structure(
-      list(
-        url = url,
-        status_code = 500,
-        headers = list(`Content-Type` = "application/soap+xml"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 500L,
+      url = req$url,
+      headers = list(`Content-Type` = "application/soap+xml"),
+      body = charToRaw(response_xml)
     )
   }
 
@@ -131,14 +125,11 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
   factory <- list(create = function(...) list(), types = list())
 
   make_resp <- function(xml, ct = "text/xml") {
-    structure(
-      list(
-        url = "http://example.com/service",
-        status_code = 500L,
-        headers = list(`Content-Type` = ct),
-        content = charToRaw(xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 500L,
+      url = "http://example.com/service",
+      headers = list(`Content-Type` = ct),
+      body = charToRaw(xml)
     )
   }
 
@@ -155,7 +146,7 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     wsdl,
     port,
     factory,
-    transport = function(url, handle, body, ...) make_resp(fault11_xml)
+    transport = function(req) make_resp(fault11_xml)
   )
   cond11 <- tryCatch(client11$TestOperation(), soap_fault = function(e) e)
   expect_s3_class(cond11, c("soap_fault", "error", "condition"))
@@ -181,7 +172,7 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     wsdl,
     port,
     factory,
-    transport = function(url, handle, body, ...) make_resp(fault11_nodetail_xml)
+    transport = function(req) make_resp(fault11_nodetail_xml)
   )
   cond11_nd <- tryCatch(client11_nd$TestOperation(), soap_fault = function(e) e)
   expect_s3_class(cond11_nd, "soap_fault")
@@ -209,7 +200,7 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     wsdl,
     port,
     factory,
-    transport = function(url, handle, body, ...) make_resp(fault12_xml, ct = "application/soap+xml")
+    transport = function(req) make_resp(fault12_xml, ct = "application/soap+xml")
   )
   cond12 <- tryCatch(client12$TestOperation(), soap_fault = function(e) e)
   expect_s3_class(cond12, c("soap_fault", "error", "condition"))

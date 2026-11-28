@@ -4,15 +4,11 @@ build_parity_response <- function(
   status = 200L,
   headers = list(`content-type` = "text/xml; charset=utf-8")
 ) {
-  structure(
-    list(
-      url = url,
-      status_code = as.integer(status),
-      headers = headers,
-      all_headers = list(list(status = as.integer(status), version = "HTTP/1.1", headers = headers)),
-      content = charToRaw(enc2utf8(body_text))
-    ),
-    class = "response"
+  httr2::response(
+    status_code = as.integer(status),
+    url = url,
+    headers = headers,
+    body = charToRaw(enc2utf8(body_text))
   )
 }
 
@@ -163,23 +159,25 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       state$next_response <- NULL
 
       svc <- Service$new(wsdl_path)
-      svc$client$transport <- function(url, handle, body, ...) {
-        extra <- list(...)
-        headers <- unlist(lapply(extra, function(x) x$headers))
+      svc$client$transport <- function(req) {
+        hdrs <- unclass(req$headers)
+        attr(hdrs, "redact") <- NULL
         state$dyn_calls[[length(state$dyn_calls) + 1L]] <- list(
-          url = url,
-          soap_action = unname(headers[["SOAPAction"]]),
-          body = body
+          url = req$url,
+          soap_action = unname(hdrs[["SOAPAction"]]),
+          body = req$body$data
         )
         state$next_response
       }
 
       stat_client <- ns_env$new_client(
-        transport = function(url, action, body, config, handle) {
+        transport = function(req) {
+          hdrs <- unclass(req$headers)
+          attr(hdrs, "redact") <- NULL
           state$stat_calls[[length(state$stat_calls) + 1L]] <- list(
-            url = url,
-            soap_action = action,
-            body = body
+            url = req$url,
+            soap_action = unname(hdrs[["SOAPAction"]]),
+            body = req$body$data
           )
           state$next_response
         }
@@ -444,6 +442,35 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       dyn_anon <- svc$factory$deserialize_dynamic(anon_node, "UnknownType")
       stat_anon <- ns_env$deserialize_dynamic(anon_node, "UnknownType", ns_env$get_schema(), stat_client$types)
       expect_equal(dyn_anon, stat_anon)
+
+      # 9. httr2 config hook parity (dynamic Service + static new_client)
+      cfg_fn <- function(req) {
+        req |>
+          httr2::req_timeout(9) |>
+          httr2::req_headers("X-Client-Mode" = "parity")
+      }
+      dyn_cfg_req <- NULL
+      stat_cfg_req <- NULL
+      svc_cfg <- Service$new(
+        wsdl_path,
+        config = cfg_fn,
+        transport = function(req) {
+          dyn_cfg_req <<- req
+          build_parity_response(req$url, response_single_xml)
+        }
+      )
+      stat_cfg <- ns_env$new_client(
+        config = cfg_fn,
+        transport = function(req) {
+          stat_cfg_req <<- req
+          build_parity_response(req$url, response_single_xml)
+        }
+      )
+      svc_cfg$client$SubmitItem(Payload = dyn_empty_payload)
+      stat_cfg$SubmitItem(Payload = stat_empty_payload)
+      expect_identical(dyn_cfg_req$options, stat_cfg_req$options)
+      expect_identical(svc_cfg$client$last_request$headers, stat_cfg$last_request$headers)
+      expect_identical(stat_cfg$last_request$headers[["X-Client-Mode"]], "parity")
     })
   }
 })

@@ -122,18 +122,19 @@ client$add_header(wsse_header)
 
 ### Custom Transports (Mocking)
 
-You can intercept requests for testing or debugging by providing a custom transport function.
+You can intercept requests for testing or debugging by providing a custom transport function that receives an `httr2_request` and returns an `httr2_response`.
 
 ```r
-mock_transport <- function(url, action, body, config, handle) {
-  # Inspect the request
-  print(body)
+mock_transport <- function(req) {
+  # Inspect the request XML body
+  print(req$body$data)
   
   # Return a mocked response
-  list(
-    status_code = 200,
-    headers = list(`Content-Type` = "text/xml"),
-    content = charToRaw("<soap:Envelope>...</soap:Envelope>")
+  httr2::response(
+    status_code = 200L,
+    url = req$url,
+    headers = list("Content-Type" = "text/xml"),
+    body = charToRaw("<soap:Envelope>...</soap:Envelope>")
   )
 }
 

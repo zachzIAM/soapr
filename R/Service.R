@@ -23,10 +23,15 @@ Service <- R6::R6Class(
     #' @param service_name Name of the service to use (optional).
     #' @param port_name Name of the port to use (optional).
     #' @param verbose Logical, whether to print debug info.
+    #' @param config Optional \code{httr2} request modifier function or configuration list.
+    #' @param transport Optional transport function taking an \code{httr2_request}
+    #'   (default: \code{httr2::req_perform}).
     initialize = function(wsdl_path,
                           service_name = NULL,
                           port_name = NULL,
-                          verbose = FALSE) {
+                          verbose = FALSE,
+                          config = NULL,
+                          transport = httr2::req_perform) {
       self$wsdl <- WSDLParser$new(wsdl_path)
 
       services <- self$wsdl$get_services()
@@ -69,7 +74,9 @@ Service <- R6::R6Class(
         self$wsdl,
         port_def,
         self$factory,
-        verbose = verbose
+        transport = transport,
+        verbose = verbose,
+        config = config
       )
     },
 

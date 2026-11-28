@@ -24,7 +24,7 @@ Handles SOAP requests.
 
 \item{\code{target_namespace}}{The target namespace.}
 
-\item{\code{handle}}{The httr handle.}
+\item{\code{config}}{Optional httr2 request modifier function or configuration list.}
 
 \item{\code{serializer}}{The XMLSerializer instance.}
 
@@ -64,8 +64,9 @@ Initialize the Client.
   wsdl,
   port_def = NULL,
   factory = NULL,
-  transport = httr::POST,
-  verbose = FALSE
+  transport = httr2::req_perform,
+  verbose = FALSE,
+  config = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -78,9 +79,12 @@ Initialize the Client.
 
 \item{\code{factory}}{A TypeFactory instance (optional).}
 
-\item{\code{transport}}{A function to handle the HTTP request (default: httr::POST).}
+\item{\code{transport}}{A function taking an \code{httr2_request} and returning an \code{httr2_response}
+(default: \code{httr2::req_perform}).}
 
 \item{\code{verbose}}{Logical, whether to print debug info (default: FALSE).}
+
+\item{\code{config}}{Optional \code{httr2} request modifier function or configuration list (default: NULL).}
 }
 \if{html}{\out{</div>}}
 }
@@ -163,7 +167,7 @@ Handle SOAP Faults.
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{response}}{The httr response object.}
+\item{\code{response}}{An \code{httr2_response} object.}
 }
 \if{html}{\out{</div>}}
 }

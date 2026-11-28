@@ -86,14 +86,11 @@ test_that("Dynamic and static clients use op$input_element and handle simple enu
     "</soap:Envelope>"
   )
   make_resp <- function(url) {
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(resp_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 200L,
+      url = url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(resp_xml)
     )
   }
 
@@ -101,9 +98,9 @@ test_that("Dynamic and static clients use op$input_element and handle simple enu
   dyn_body <- NULL
   dyn_no_elem_body <- NULL
   svc <- Service$new(wsdl_file)
-  svc$client$transport <- function(url, handle, body, ...) {
-    dyn_body <<- body
-    make_resp(url)
+  svc$client$transport <- function(req) {
+    dyn_body <<- req$body$data
+    make_resp(req$url)
   }
 
   expect_error(
@@ -118,9 +115,9 @@ test_that("Dynamic and static clients use op$input_element and handle simple enu
     as.numeric(as.POSIXct("2026-03-24 10:00:00", tz = "UTC"))
   )
 
-  svc$client$transport <- function(url, handle, body, ...) {
-    dyn_no_elem_body <<- body
-    make_resp(url)
+  svc$client$transport <- function(req) {
+    dyn_no_elem_body <<- req$body$data
+    make_resp(req$url)
   }
   svc$client$NoElemOp()
 
@@ -146,9 +143,9 @@ test_that("Dynamic and static clients use op$input_element and handle simple enu
   stat_body <- NULL
   stat_no_elem_body <- NULL
   stat_client <- ns_env$new_client(
-    transport = function(url, action, body, config, handle) {
-      stat_body <<- body
-      make_resp(url)
+    transport = function(req) {
+      stat_body <<- req$body$data
+      make_resp(req$url)
     }
   )
   stat_res <- stat_client$FetchOrder(OrderId = "ORD-1", Mode = "FAST")
@@ -158,9 +155,9 @@ test_that("Dynamic and static clients use op$input_element and handle simple enu
     as.numeric(as.POSIXct("2026-03-24 10:00:00", tz = "UTC"))
   )
 
-  stat_client$transport <- function(url, action, body, config, handle) {
-    stat_no_elem_body <<- body
-    make_resp(url)
+  stat_client$transport <- function(req) {
+    stat_no_elem_body <<- req$body$data
+    make_resp(req$url)
   }
   stat_client$NoElemOp()
 

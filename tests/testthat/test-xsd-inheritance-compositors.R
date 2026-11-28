@@ -1,14 +1,9 @@
 build_xsd13_response <- function(url, body_text) {
-  headers <- list(`content-type` = "text/xml; charset=utf-8")
-  structure(
-    list(
-      url = url,
-      status_code = 200L,
-      headers = headers,
-      all_headers = list(list(status = 200L, version = "HTTP/1.1", headers = headers)),
-      content = charToRaw(enc2utf8(body_text))
-    ),
-    class = "response"
+  httr2::response(
+    status_code = 200L,
+    url = url,
+    headers = list(`content-type` = "text/xml; charset=utf-8"),
+    body = charToRaw(enc2utf8(body_text))
   )
 }
 
@@ -262,15 +257,15 @@ test_that("WSDLParser parses xsd:choice, xsd:all, simpleContent, and nested anon
   state$stat_body <- NULL
 
   svc <- Service$new(wsdl_path)
-  svc$client$transport <- function(url, handle, body, ...) {
-    state$dyn_body <- body
-    build_xsd13_response(url, response_xml)
+  svc$client$transport <- function(req) {
+    state$dyn_body <- req$body$data
+    build_xsd13_response(req$url, response_xml)
   }
 
   stat_client <- ns_env$new_client(
-    transport = function(url, action, body, config, handle) {
-      state$stat_body <- body
-      build_xsd13_response(url, response_xml)
+    transport = function(req) {
+      state$stat_body <- req$body$data
+      build_xsd13_response(req$url, response_xml)
     }
   )
 
