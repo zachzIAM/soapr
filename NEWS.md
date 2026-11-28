@@ -1,3 +1,8 @@
+# soapr 0.4.1 (2026-11-28)
+
+### Bug Fixes
+- reuse cached type definitions in Client$call_operation() (c3d1092)
+
 # soapr 0.4.0 (2026-11-27)
 
 ### Features
