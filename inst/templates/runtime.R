@@ -201,6 +201,43 @@ soap_get_header_ci <- function(headers, target_name) {
   headers[[idx[1]]]
 }
 
+soap_apply_config <- function(req, config = NULL) {
+  if (is.null(config)) {
+    return(req)
+  }
+  if (!is.function(config) && !is.list(config)) {
+    stop("config must be NULL, a function, or a list", call. = FALSE)
+  }
+
+  if (is.function(config)) {
+    req <- config(req)
+    if (!inherits(req, "httr2_request")) {
+      stop("config modifier function must return an httr2_request object", call. = FALSE)
+    }
+    return(req)
+  }
+
+  if (length(config) > 0L) {
+    if (!is.null(config$headers) && length(config$headers) > 0L) {
+      req <- do.call(httr2::req_headers, c(list(.req = req), as.list(config$headers)))
+    }
+    if (!is.null(config$timeout) && length(config$timeout) == 1L && !is.na(config$timeout)) {
+      req <- httr2::req_timeout(req, config$timeout)
+    }
+    if (!is.null(config$options) && length(config$options) > 0L) {
+      req <- do.call(httr2::req_options, c(list(.req = req), as.list(config$options)))
+    }
+    if (!is.null(config$proxy) && length(config$proxy) > 0L) {
+      req <- do.call(httr2::req_proxy, c(list(req = req), as.list(config$proxy)))
+    }
+    if (!is.null(config$retry) && length(config$retry) > 0L) {
+      req <- do.call(httr2::req_retry, c(list(req = req), as.list(config$retry)))
+    }
+  }
+
+  req
+}
+
 soap_build_request <- function(
   url,
   action = "",
@@ -221,34 +258,7 @@ soap_build_request <- function(
   req <- httr2::req_body_raw(req, body_xml, type = ct)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
 
-  if (!is.null(config) && !is.function(config) && !is.list(config)) {
-    stop("config must be NULL, a function, or a list", call. = FALSE)
-  }
-
-  if (is.function(config)) {
-    req <- config(req)
-    if (!inherits(req, "httr2_request")) {
-      stop("config modifier function must return an httr2_request object", call. = FALSE)
-    }
-  } else if (is.list(config) && length(config) > 0L) {
-    if (!is.null(config$headers) && length(config$headers) > 0L) {
-      req <- do.call(httr2::req_headers, c(list(.req = req), as.list(config$headers)))
-    }
-    if (!is.null(config$timeout) && length(config$timeout) == 1L && !is.na(config$timeout)) {
-      req <- httr2::req_timeout(req, config$timeout)
-    }
-    if (!is.null(config$options) && length(config$options) > 0L) {
-      req <- do.call(httr2::req_options, c(list(.req = req), as.list(config$options)))
-    }
-    if (!is.null(config$proxy) && length(config$proxy) > 0L) {
-      req <- do.call(httr2::req_proxy, c(list(req = req), as.list(config$proxy)))
-    }
-    if (!is.null(config$retry) && length(config$retry) > 0L) {
-      req <- do.call(httr2::req_retry, c(list(req = req), as.list(config$retry)))
-    }
-  }
-
-  req
+  soap_apply_config(req, config)
 }
 
 soap_deserialize_response <- function(response) {

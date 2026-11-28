@@ -26,13 +26,32 @@ Service <- R6::R6Class(
     #' @param config Optional \code{httr2} request modifier function or configuration list.
     #' @param transport Optional transport function taking an \code{httr2_request}
     #'   (default: \code{httr2::req_perform}).
+    #' @param wsdl_config Optional \code{httr2} request modifier function or configuration list
+    #'   used when fetching remote WSDLs and external XSD schemas (defaults to \code{config}).
+    #' @param wsdl_fetcher Optional transport function taking an \code{httr2_request} used
+    #'   when fetching remote WSDLs and external XSD schemas (defaults to \code{transport}).
+    #' @param cache_dir Optional directory path for caching remote WSDL and XSD documents on disk
+    #'   (default: \code{NULL}, disabled).
+    #' @param schema_loader Optional function taking a URI/path and returning an
+    #'   \code{xml_document} or XML string for external schema resolution.
     initialize = function(wsdl_path,
                           service_name = NULL,
                           port_name = NULL,
                           verbose = FALSE,
                           config = NULL,
-                          transport = httr2::req_perform) {
-      self$wsdl <- WSDLParser$new(wsdl_path)
+                          transport = httr2::req_perform,
+                          wsdl_config = config,
+                          wsdl_fetcher = NULL,
+                          cache_dir = NULL,
+                          schema_loader = NULL) {
+      effective_wsdl_fetcher <- if (!is.null(wsdl_fetcher)) wsdl_fetcher else transport
+      self$wsdl <- WSDLParser$new(
+        wsdl_path,
+        schema_loader = schema_loader,
+        config = wsdl_config,
+        fetcher = effective_wsdl_fetcher,
+        cache_dir = cache_dir
+      )
 
       services <- self$wsdl$get_services()
       if (length(services) == 0) {

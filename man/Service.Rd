@@ -50,7 +50,11 @@ Initialize the Service.
   port_name = NULL,
   verbose = FALSE,
   config = NULL,
-  transport = httr2::req_perform
+  transport = httr2::req_perform,
+  wsdl_config = config,
+  wsdl_fetcher = NULL,
+  cache_dir = NULL,
+  schema_loader = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -69,6 +73,18 @@ Initialize the Service.
 
 \item{\code{transport}}{Optional transport function taking an \code{httr2_request}
 (default: \code{httr2::req_perform}).}
+
+\item{\code{wsdl_config}}{Optional \code{httr2} request modifier function or configuration list
+used when fetching remote WSDLs and external XSD schemas (defaults to \code{config}).}
+
+\item{\code{wsdl_fetcher}}{Optional transport function taking an \code{httr2_request} used
+when fetching remote WSDLs and external XSD schemas (defaults to \code{transport}).}
+
+\item{\code{cache_dir}}{Optional directory path for caching remote WSDL and XSD documents on disk
+(default: \code{NULL}, disabled).}
+
+\item{\code{schema_loader}}{Optional function taking a URI/path and returning an
+\code{xml_document} or XML string for external schema resolution.}
 }
 \if{html}{\out{</div>}}
 }

@@ -16,6 +16,12 @@ WSDLParser <- R6::R6Class(
     schemas = list(),
     #' @field schema_loader Optional custom loader function(uri) for resolving external schemas.
     schema_loader = NULL,
+    #' @field config Optional httr2 request modifier function or configuration list.
+    config = NULL,
+    #' @field fetcher Optional transport function taking an httr2_request for remote WSDLs/XSDs.
+    fetcher = NULL,
+    #' @field cache_dir Optional directory path for caching fetched remote WSDL/XSD files.
+    cache_dir = NULL,
     #' @field element_form_default The elementFormDefault value (qualified/unqualified).
     element_form_default = "unqualified",
     #' @field attribute_form_default The attributeFormDefault value (qualified/unqualified).
@@ -25,10 +31,44 @@ WSDLParser <- R6::R6Class(
     #' Initialize the WSDLParser.
     #' @param path_or_url Path or URL to the WSDL file.
     #' @param schema_loader Optional function taking a URI/path and returning an xml_document or XML string.
-    initialize = function(path_or_url, schema_loader = NULL) {
+    #' @param config Optional \code{httr2} request modifier function or configuration list
+    #'   used when fetching remote WSDLs and external XSD schemas.
+    #' @param fetcher Optional transport function taking an \code{httr2_request} and returning an
+    #'   \code{httr2_response} (or an \code{xml_document} / XML string); defaults to
+    #'   \code{httr2::req_perform}.
+    #' @param cache_dir Optional directory path for caching fetched remote WSDL and XSD documents
+    #'   on disk keyed by URL (default: \code{NULL}, disabled).
+    initialize = function(path_or_url,
+                          schema_loader = NULL,
+                          config = NULL,
+                          fetcher = NULL,
+                          cache_dir = NULL) {
+      if (!is.null(schema_loader) && !is.function(schema_loader)) {
+        stop("schema_loader must be NULL or a function", call. = FALSE)
+      }
+      if (!is.null(config) && !is.function(config) && !is.list(config)) {
+        stop("config must be NULL, a function, or a list", call. = FALSE)
+      }
+      if (!is.null(fetcher) && !is.function(fetcher)) {
+        stop("fetcher must be NULL or a function", call. = FALSE)
+      }
+      if (!is.null(cache_dir)) {
+        if (!is.character(cache_dir) || length(cache_dir) != 1L || is.na(cache_dir) || !nzchar(trimws(cache_dir))) {
+          stop("cache_dir must be NULL or a non-empty file path string", call. = FALSE)
+        }
+        cache_dir <- trimws(cache_dir)
+      }
+
+      if (private$is_remote_url(path_or_url)) {
+        path_or_url <- trimws(as.character(path_or_url))
+      }
+
       self$source <- path_or_url
       self$schema_loader <- schema_loader
-      self$doc <- xml2::read_xml(path_or_url)
+      self$config <- config
+      self$fetcher <- fetcher
+      self$cache_dir <- cache_dir
+      self$doc <- private$fetch_wsdl_doc(path_or_url)
       self$ns <- self$extend_namespace(xml2::xml_ns(self$doc))
       self$get_target_namespace()
       private$collect_schemas()
@@ -719,32 +759,158 @@ WSDLParser <- R6::R6Class(
       private$normalize_schema_key(file.path(base_dir, location))
     },
 
+    is_remote_url = function(uri) {
+      !is.null(uri) &&
+        length(uri) == 1L &&
+        !is.na(uri) &&
+        grepl("^https?://", trimws(as.character(uri)), ignore.case = TRUE)
+    },
+
+    get_cache_file = function(uri) {
+      if (is.null(self$cache_dir) || !private$is_remote_url(uri)) {
+        return(NULL)
+      }
+      key <- private$normalize_schema_key(uri)
+      tmp <- tempfile("soapr_cache_key_")
+      on.exit(unlink(tmp), add = TRUE)
+      writeBin(charToRaw(enc2utf8(key)), tmp)
+      hash <- unname(tools::md5sum(tmp))
+      file.path(self$cache_dir, paste0(hash, ".xml"))
+    },
+
+    read_cached_doc = function(cache_file) {
+      if (is.null(cache_file) || !file.exists(cache_file)) {
+        return(NULL)
+      }
+      tryCatch(
+        xml2::read_xml(cache_file),
+        error = function(e) {
+          unlink(cache_file)
+          NULL
+        }
+      )
+    },
+
+    write_cached_bytes = function(cache_file, raw_bytes) {
+      if (is.null(cache_file) || is.null(raw_bytes) || length(raw_bytes) == 0L) {
+        return(invisible(NULL))
+      }
+      cache_parent <- dirname(cache_file)
+      if (!dir.exists(cache_parent)) {
+        created <- dir.create(cache_parent, recursive = TRUE, showWarnings = FALSE)
+        if (!created && !dir.exists(cache_parent)) {
+          stop(sprintf("Failed to create cache directory: %s", cache_parent), call. = FALSE)
+        }
+      }
+      tmp <- tempfile("soapr_cache_", tmpdir = cache_parent, fileext = ".tmp")
+      on.exit(unlink(tmp), add = TRUE)
+      writeBin(raw_bytes, tmp)
+      if (!file.rename(tmp, cache_file)) {
+        file.copy(tmp, cache_file, overwrite = TRUE)
+      }
+      invisible(NULL)
+    },
+
+    parse_xml_payload = function(res) {
+      if (inherits(res, "httr2_response")) {
+        httr2::resp_check_status(res)
+        if (!httr2::resp_has_body(res)) {
+          stop("Empty HTTP response body while fetching XML", call. = FALSE)
+        }
+        raw_body <- httr2::resp_body_raw(res)
+        if (length(raw_body) == 0L || all(raw_body %in% charToRaw(" \t\r\n"))) {
+          stop("Empty HTTP response body while fetching XML", call. = FALSE)
+        }
+        return(list(doc = xml2::read_xml(raw_body), raw = raw_body))
+      }
+      if (inherits(res, "xml_document")) {
+        raw_body <- charToRaw(enc2utf8(as.character(res)))
+        return(list(doc = res, raw = raw_body))
+      }
+      if (is.character(res) && length(res) > 0L) {
+        txt <- paste(res, collapse = "\n")
+        if (!nzchar(trimws(txt))) {
+          stop("Empty XML string returned while fetching XML", call. = FALSE)
+        }
+        return(list(doc = xml2::read_xml(txt), raw = charToRaw(enc2utf8(txt))))
+      }
+      stop("Unexpected response returned when fetching XML", call. = FALSE)
+    },
+
+    fetch_remote_doc = function(uri, default_timeout = 10, check_cache = TRUE) {
+      uri <- trimws(as.character(uri))
+      cache_file <- private$get_cache_file(uri)
+      if (check_cache) {
+        cached_doc <- private$read_cached_doc(cache_file)
+        if (!is.null(cached_doc)) {
+          return(cached_doc)
+        }
+      }
+
+      req <- httr2::request(uri)
+      req <- httr2::req_timeout(req, default_timeout)
+      req <- soap_apply_config(req, self$config)
+
+      fetcher_fn <- if (is.null(self$fetcher)) httr2::req_perform else self$fetcher
+      res <- fetcher_fn(req)
+      parsed <- private$parse_xml_payload(res)
+      private$write_cached_bytes(cache_file, parsed$raw)
+      parsed$doc
+    },
+
+    fetch_wsdl_doc = function(path_or_url) {
+      if (private$is_remote_url(path_or_url)) {
+        uri <- trimws(as.character(path_or_url))
+        cache_file <- private$get_cache_file(uri)
+        cached_doc <- private$read_cached_doc(cache_file)
+        if (!is.null(cached_doc)) {
+          return(cached_doc)
+        }
+
+        if (!is.null(self$schema_loader) && is.null(self$fetcher)) {
+          res <- self$schema_loader(uri)
+          if (!is.null(res)) {
+            parsed <- private$parse_xml_payload(res)
+            private$write_cached_bytes(cache_file, parsed$raw)
+            return(parsed$doc)
+          }
+        }
+        return(private$fetch_remote_doc(uri, default_timeout = 30, check_cache = FALSE))
+      }
+
+      xml2::read_xml(path_or_url)
+    },
+
     fetch_schema_doc = function(uri) {
       tryCatch(
         {
+          if (private$is_remote_url(uri)) {
+            uri <- trimws(as.character(uri))
+            cache_file <- private$get_cache_file(uri)
+            cached_doc <- private$read_cached_doc(cache_file)
+            if (!is.null(cached_doc)) {
+              return(cached_doc)
+            }
+
+            if (!is.null(self$schema_loader)) {
+              res <- self$schema_loader(uri)
+              if (is.null(res)) {
+                return(NULL)
+              }
+              parsed <- private$parse_xml_payload(res)
+              private$write_cached_bytes(cache_file, parsed$raw)
+              return(parsed$doc)
+            }
+
+            return(private$fetch_remote_doc(uri, default_timeout = 5, check_cache = FALSE))
+          }
+
           if (!is.null(self$schema_loader)) {
             res <- self$schema_loader(uri)
-            if (inherits(res, "xml_document")) {
-              return(res)
-            }
-            if (is.character(res) && length(res) > 0L) {
-              return(xml2::read_xml(paste(res, collapse = "\n")))
-            }
-            return(NULL)
-          }
-          if (grepl("^https?://", uri, ignore.case = TRUE)) {
-            req <- httr2::request(uri)
-            req <- httr2::req_timeout(req, 2)
-            resp <- httr2::req_perform(req)
-            httr2::resp_check_status(resp)
-            if (!httr2::resp_has_body(resp)) {
+            if (is.null(res)) {
               return(NULL)
             }
-            txt <- httr2::resp_body_string(resp, encoding = "UTF-8")
-            if (is.null(txt) || is.na(txt) || !nzchar(trimws(txt))) {
-              return(NULL)
-            }
-            return(xml2::read_xml(txt))
+            return(private$parse_xml_payload(res)$doc)
           }
           if (!file.exists(uri)) {
             return(NULL)
