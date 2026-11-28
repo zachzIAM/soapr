@@ -201,8 +201,54 @@ soap_get_header_ci <- function(headers, target_name) {
   headers[[idx[1]]]
 }
 
+soap_build_request <- function(
+  url,
+  action = "",
+  soap_version = "1.1",
+  body_xml = "",
+  config = NULL
+) {
+  action_val <- if (is.null(action) || length(action) != 1L || is.na(action)) "" else action
+  ct <- soap_content_type(action = action_val, soap_version = soap_version)
+
+  req <- httr2::request(url)
+  req <- httr2::req_method(req, "POST")
+  if (identical(soap_version, "1.2")) {
+    req <- httr2::req_headers(req, "Content-Type" = ct)
+  } else {
+    req <- httr2::req_headers(req, SOAPAction = action_val, "Content-Type" = ct)
+  }
+  req <- httr2::req_body_raw(req, body_xml, type = ct)
+  req <- httr2::req_error(req, is_error = function(resp) FALSE)
+
+  if (is.function(config)) {
+    req <- config(req)
+    if (!inherits(req, "httr2_request")) {
+      stop("config modifier function must return an httr2_request object", call. = FALSE)
+    }
+  } else if (is.list(config) && length(config) > 0L) {
+    if (!is.null(config$headers) && length(config$headers) > 0L) {
+      req <- do.call(httr2::req_headers, c(list(.req = req), as.list(config$headers)))
+    }
+    if (!is.null(config$timeout)) {
+      req <- httr2::req_timeout(req, config$timeout)
+    }
+    if (!is.null(config$options) && length(config$options) > 0L) {
+      req <- do.call(httr2::req_options, c(list(.req = req), as.list(config$options)))
+    }
+    if (!is.null(config$proxy) && length(config$proxy) > 0L) {
+      req <- do.call(httr2::req_proxy, c(list(req = req), as.list(config$proxy)))
+    }
+    if (!is.null(config$retry) && length(config$retry) > 0L) {
+      req <- do.call(httr2::req_retry, c(list(req = req), as.list(config$retry)))
+    }
+  }
+
+  req
+}
+
 soap_deserialize_response <- function(response) {
-  content_type <- soap_get_header_ci(httr::headers(response), "Content-Type")
+  content_type <- httr2::resp_header(response, "Content-Type")
   if (
     !is.null(content_type) &&
       length(content_type) > 0L &&
@@ -213,7 +259,11 @@ soap_deserialize_response <- function(response) {
     stop("Response is not XML")
   }
 
-  body_text <- httr::content(response, "text", encoding = "UTF-8")
+  if (!httr2::resp_has_body(response)) {
+    return(NULL)
+  }
+
+  body_text <- httr2::resp_body_string(response, encoding = "UTF-8")
   if (is.null(body_text) || length(body_text) == 0L || is.na(body_text[[1]]) || !nzchar(trimws(body_text[[1]]))) {
     return(NULL)
   }
@@ -343,7 +393,7 @@ soap_handle_fault <- function(response, deserialize_fn = soap_deserialize_respon
   )
 
   if (is.null(doc)) {
-    httr::stop_for_status(response)
+    httr2::resp_check_status(response)
     return(invisible(NULL))
   }
 
@@ -377,7 +427,7 @@ soap_handle_fault <- function(response, deserialize_fn = soap_deserialize_respon
     ))
   }
 
-  httr::stop_for_status(response)
+  httr2::resp_check_status(response)
   invisible(NULL)
 }
 

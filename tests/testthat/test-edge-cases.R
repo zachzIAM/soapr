@@ -128,31 +128,28 @@ test_that("Dynamic and static clients handle empty SOAP Body and case-insensitiv
   )
 
   make_resp <- function(url, headers, xml_text, status = 200) {
-    structure(
-      list(
-        url = url,
-        status_code = status,
-        headers = headers,
-        content = charToRaw(xml_text)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = as.integer(status),
+      url = url,
+      headers = headers,
+      body = charToRaw(xml_text)
     )
   }
 
   # Dynamic client
   svc <- Service$new(wsdl_file)
-  svc$client$transport <- function(url, handle, body, ...) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), empty_body_xml)
+  svc$client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), empty_body_xml)
   }
   expect_null(svc$client$Ping())
 
-  svc$client$transport <- function(url, handle, body, ...) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), "")
+  svc$client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), "")
   }
   expect_null(svc$client$Ping())
 
-  svc$client$transport <- function(url, handle, body, ...) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), ok_xml)
+  svc$client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), ok_xml)
   }
   dyn_res <- svc$client$Ping()
   expect_identical(dyn_res$Ok, TRUE)
@@ -163,8 +160,8 @@ test_that("Dynamic and static clients handle empty SOAP Body and case-insensitiv
     "<faultcode>soap:Server</faultcode><faultstring>Boom</faultstring>",
     "</soap:Fault></soap:Body></soap:Envelope>"
   )
-  svc$client$transport <- function(url, handle, body, ...) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), fault_xml, status = 500)
+  svc$client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), fault_xml, status = 500)
   }
   expect_error(svc$client$Ping(), "SOAP Fault: \\[soap:Server\\] Boom")
 
@@ -189,19 +186,19 @@ test_that("Dynamic and static clients handle empty SOAP Body and case-insensitiv
 
   ns_env <- asNamespace("EdgeRespPkg")
   stat_client <- ns_env$new_client(
-    transport = function(url, action, body, config, handle) {
-      make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), empty_body_xml)
+    transport = function(req) {
+      make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), empty_body_xml)
     }
   )
   expect_null(stat_client$Ping())
 
-  stat_client$transport <- function(url, action, body, config, handle) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), "")
+  stat_client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), "")
   }
   expect_null(stat_client$Ping())
 
-  stat_client$transport <- function(url, action, body, config, handle) {
-    make_resp(url, list(`CONTENT-TYPE` = "text/xml; charset=utf-8"), ok_xml)
+  stat_client$transport <- function(req) {
+    make_resp(req$url, list(`CONTENT-TYPE` = "text/xml; charset=utf-8"), ok_xml)
   }
   stat_res <- stat_client$Ping()
   expect_identical(stat_res$Ok, TRUE)
@@ -213,8 +210,8 @@ test_that("Dynamic and static clients handle empty SOAP Body and case-insensitiv
     "Response is not XML"
   )
 
-  stat_client$transport <- function(url, action, body, config, handle) {
-    make_resp(url, list(`content-type` = "text/xml; charset=utf-8"), fault_xml, status = 500)
+  stat_client$transport <- function(req) {
+    make_resp(req$url, list(`content-type` = "text/xml; charset=utf-8"), fault_xml, status = 500)
   }
   expect_error(stat_client$Ping(), "SOAP Fault: \\[soap:Server\\] Boom")
 })

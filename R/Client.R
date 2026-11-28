@@ -17,8 +17,8 @@ Client <- R6::R6Class(
     operations = NULL,
     #' @field target_namespace The target namespace.
     target_namespace = NULL,
-    #' @field handle The httr handle.
-    handle = NULL,
+    #' @field config Optional httr2 request modifier function or configuration list.
+    config = NULL,
     #' @field serializer The XMLSerializer instance.
     serializer = NULL,
     #' @field transport The transport function.
@@ -37,13 +37,16 @@ Client <- R6::R6Class(
     #' @param wsdl A WSDLParser instance.
     #' @param port_def A port definition list (optional).
     #' @param factory A TypeFactory instance (optional).
-    #' @param transport A function to handle the HTTP request (default: httr::POST).
+    #' @param transport A function taking an \code{httr2_request} and returning an \code{httr2_response}
+    #'   (default: \code{httr2::req_perform}).
     #' @param verbose Logical, whether to print debug info (default: FALSE).
+    #' @param config Optional \code{httr2} request modifier function or configuration list (default: NULL).
     initialize = function(wsdl,
                           port_def = NULL,
                           factory = NULL,
-                          transport = httr::POST,
-                          verbose = FALSE) {
+                          transport = httr2::req_perform,
+                          verbose = FALSE,
+                          config = NULL) {
       self$wsdl <- wsdl
       if (is.null(port_def)) {
         # Default to first port of first service
@@ -58,14 +61,14 @@ Client <- R6::R6Class(
       }
       self$target_namespace <- self$wsdl$get_target_namespace()
       self$verbose <- verbose
-      self$handle <- httr::handle(self$port_def$location)
+      self$config <- config
       self$operations <- self$wsdl$get_operations(self$port_def$binding)
       self$serializer <- XMLSerializer$new(
         element_form_default = self$wsdl$element_form_default,
         attribute_form_default = self$wsdl$attribute_form_default,
         target_namespace = self$target_namespace
       )
-      self$transport <- transport
+      self$transport <- if (is.null(transport)) httr2::req_perform else transport
       self$headers <- list()
       self$last_request <- NULL
       self$last_response <- NULL
@@ -222,40 +225,28 @@ Client <- R6::R6Class(
         print(envelope)
       }
 
-      action <- if (is.null(op$action) || length(op$action) == 0L || is.na(op$action)) "" else op$action
-      ct <- soap_content_type(action = action, soap_version = soap_version)
-      req_headers <- if (identical(soap_version, "1.2")) {
-        list("Content-Type" = ct)
-      } else {
-        list("Content-Type" = ct, SOAPAction = action)
-      }
+      action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
       body_xml <- as.character(envelope)
+      req <- soap_build_request(
+        url = self$port_def$location,
+        action = action,
+        soap_version = soap_version,
+        body_xml = body_xml,
+        config = self$config
+      )
+      req_headers <- unclass(req$headers)
+      attr(req_headers, "redact") <- NULL
 
       self$last_response <- NULL
       self$last_request <- list(
-        url = self$port_def$location,
+        url = req$url,
         action = action,
         soap_version = soap_version,
         headers = req_headers,
         body = body_xml
       )
 
-      if (identical(soap_version, "1.2")) {
-        response <- self$transport(
-          url = self$port_def$location,
-          handle = self$handle,
-          httr::content_type(ct),
-          body = body_xml
-        )
-      } else {
-        response <- self$transport(
-          url = self$port_def$location,
-          handle = self$handle,
-          httr::add_headers(SOAPAction = op$action),
-          httr::content_type(ct),
-          body = body_xml
-        )
-      }
+      response <- self$transport(req)
 
       parsed_xml <- tryCatch(self$serializer$deserialize_response(response), error = function(e) NULL)
       self$last_response <- list(
@@ -281,7 +272,7 @@ Client <- R6::R6Class(
     },
     #' @description
     #' Handle SOAP Faults.
-    #' @param response The httr response object.
+    #' @param response An \code{httr2_response} object.
     handle_fault = function(response) {
       soap_handle_fault(
         response = response,

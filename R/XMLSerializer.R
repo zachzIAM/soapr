@@ -54,7 +54,7 @@ XMLSerializer <- R6::R6Class(
 
     #' @description
     #' Deserialize a response object to an XML document.
-    #' @param response The httr response object.
+    #' @param response An \code{httr2_response} object.
     #' @return An xml_document.
     deserialize_response = function(response) {
       soap_deserialize_response(response)

@@ -96,17 +96,7 @@ extract_response_object <- function(content, schema, factory) {
   )
 }
 
-build_transport_config <- function(config, action = "", soap_version = "1.1") {
-  ct <- build_soap_content_type(action = action, soap_version = soap_version)
-  req_config <- if (is.list(config)) config else list()
-  extra_headers <- if (identical(soap_version, "1.2")) {
-    c("Content-Type" = ct)
-  } else {
-    c("Content-Type" = ct, SOAPAction = if (is.null(action)) "" else action)
-  }
-  req_config$headers <- c(req_config$headers, extra_headers)
-  req_config
-}
+build_request <- soap_build_request
 
 check_soap_type <- function(obj, expected_type, arg_name) {
   if (is.list(obj) && !inherits(obj, "soap_object")) {

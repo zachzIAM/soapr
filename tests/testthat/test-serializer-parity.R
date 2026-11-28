@@ -86,14 +86,11 @@ mock_soap_ok <- function(url, ns = "http://example.org/parity") {
     ),
     ns
   )
-  structure(
-    list(
-      url = url,
-      status_code = 200,
-      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-      content = charToRaw(response_xml)
-    ),
-    class = "response"
+  httr2::response(
+    status_code = 200L,
+    url = url,
+    headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+    body = charToRaw(response_xml)
   )
 }
 
@@ -121,9 +118,9 @@ test_that("Dynamic and static clients emit identical valid XML across all form d
 
       # 1. Dynamic client request capture
       dyn_body <- NULL
-      dyn_transport <- function(url, handle, body, ...) {
-        dyn_body <<- body
-        mock_soap_ok(url, ns_uri)
+      dyn_transport <- function(req) {
+        dyn_body <<- req$body$data
+        mock_soap_ok(req$url, ns_uri)
       }
       dyn_svc <- Service$new(wsdl_file)
       dyn_svc$client$transport <- dyn_transport
@@ -148,9 +145,9 @@ test_that("Dynamic and static clients emit identical valid XML across all form d
       on.exit(pkgload::unload(pkg_name), add = TRUE)
 
       stat_body <- NULL
-      stat_transport <- function(url, action, body, config, handle) {
-        stat_body <<- body
-        mock_soap_ok(url, ns_uri)
+      stat_transport <- function(req) {
+        stat_body <<- req$body$data
+        mock_soap_ok(req$url, ns_uri)
       }
       ns_env <- asNamespace(pkg_name)
       stat_client <- ns_env$new_client(transport = stat_transport)

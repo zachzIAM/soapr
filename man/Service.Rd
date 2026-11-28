@@ -44,7 +44,14 @@ Represents a SOAP service.
 \subsection{Method \code{new()}}{
 Initialize the Service.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Service$new(wsdl_path, service_name = NULL, port_name = NULL, verbose = FALSE)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Service$new(
+  wsdl_path,
+  service_name = NULL,
+  port_name = NULL,
+  verbose = FALSE,
+  config = NULL,
+  transport = httr2::req_perform
+)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -57,6 +64,11 @@ Initialize the Service.
 \item{\code{port_name}}{Name of the port to use (optional).}
 
 \item{\code{verbose}}{Logical, whether to print debug info.}
+
+\item{\code{config}}{Optional \code{httr2} request modifier function or configuration list.}
+
+\item{\code{transport}}{Optional transport function taking an \code{httr2_request}
+(default: \code{httr2::req_perform}).}
 }
 \if{html}{\out{</div>}}
 }

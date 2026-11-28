@@ -733,9 +733,14 @@ WSDLParser <- R6::R6Class(
             return(NULL)
           }
           if (grepl("^https?://", uri, ignore.case = TRUE)) {
-            resp <- httr::GET(uri, httr::timeout(2))
-            httr::stop_for_status(resp)
-            txt <- httr::content(resp, "text", encoding = "UTF-8")
+            req <- httr2::request(uri)
+            req <- httr2::req_timeout(req, 2)
+            resp <- httr2::req_perform(req)
+            httr2::resp_check_status(resp)
+            if (!httr2::resp_has_body(resp)) {
+              return(NULL)
+            }
+            txt <- httr2::resp_body_string(resp, encoding = "UTF-8")
             if (is.null(txt) || is.na(txt) || !nzchar(trimws(txt))) {
               return(NULL)
             }

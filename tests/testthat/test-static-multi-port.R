@@ -16,7 +16,7 @@ test_that("Static Client Generator support for multiple ports", {
   pkgload::load_all(pkg_path, quiet = TRUE)
   on.exit(pkgload::unload("CountryInfoPkg"), add = TRUE)
 
-  mock_transport <- function(url, action, body, config, handle) {
+  mock_transport <- function(req) {
     response_xml <- paste0(
       '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
       "<soap:Body>",
@@ -28,14 +28,11 @@ test_that("Static Client Generator support for multiple ports", {
       "</soap:Body>",
       "</soap:Envelope>"
     )
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(response_xml)
     )
   }
 

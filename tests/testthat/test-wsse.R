@@ -8,17 +8,14 @@ test_that("WS-Security Header Generation", {
 
   # Mock transport to capture request
   captured_request <- NULL
-  mock_transport <- function(url, handle, body, ...) {
-    captured_request <<- body
+  mock_transport <- function(req) {
+    captured_request <<- req$body$data
     # Return a dummy response
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml"),
-        content = charToRaw(body)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml"),
+      body = charToRaw(req$body$data)
     )
   }
 

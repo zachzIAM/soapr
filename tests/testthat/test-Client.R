@@ -4,7 +4,9 @@ test_that("Client sends requests and parses responses correctly", {
   factory <- Factory$new(wsdl)
 
   # Mock Transport
-  mock_transport <- function(url, handle, body, ...) {
+  mock_transport <- function(req) {
+    url <- req$url
+    body <- req$body$data
     # Verify URL
     expect_match(url, "https://www.barraone.com:443/bdti/BDTInteractive")
 
@@ -45,15 +47,12 @@ test_that("Client sends requests and parses responses correctly", {
       "</soap:Envelope>"
     )
 
-    # Mock httr response object
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    # Mock httr2 response object
+    httr2::response(
+      status_code = 200L,
+      url = url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(response_xml)
     )
   }
 
@@ -85,7 +84,7 @@ test_that("Client handles SOAP Faults correctly", {
   services <- wsdl$get_services()
   port_def <- services[[1]]$ports[[1]]
 
-  mock_fault_transport <- function(url, handle, body, ...) {
+  mock_fault_transport <- function(req) {
     response_xml <- '
     <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
       <soap:Body>
@@ -97,14 +96,11 @@ test_that("Client handles SOAP Faults correctly", {
     </soap:Envelope>
     '
 
-    structure(
-      list(
-        url = url,
-        status_code = 500,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 500L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(response_xml)
     )
   }
 
@@ -193,7 +189,7 @@ test_that("Client$call_operation() does not call wsdl$get_type_definitions()", {
   factory <- Factory$new(wsdl)
   expect_equal(wsdl$get_type_defs_calls, 1L)
 
-  mock_transport <- function(url, handle, body, ...) {
+  mock_transport <- function(req) {
     response_xml <- paste0(
       '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
       "<soap:Body>",
@@ -201,14 +197,11 @@ test_that("Client$call_operation() does not call wsdl$get_type_definitions()", {
       "</soap:Body>",
       "</soap:Envelope>"
     )
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(response_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(response_xml)
     )
   }
 
@@ -236,7 +229,7 @@ test_that("Client records last_request/last_response and clear_headers() resets 
   state <- new.env(parent = emptyenv())
   state$mode <- "ok"
 
-  mock_transport <- function(url, handle, body, ...) {
+  mock_transport <- function(req) {
     if (identical(state$mode, "error")) {
       stop("Transport failure")
     }
@@ -255,14 +248,11 @@ test_that("Client records last_request/last_response and clear_headers() resets 
         "</soap:Envelope>"
       )
     }
-    structure(
-      list(
-        url = url,
-        status_code = if (identical(state$mode, "fault")) 500L else 200L,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(resp_xml)
-      ),
-      class = "response"
+    httr2::response(
+      status_code = if (identical(state$mode, "fault")) 500L else 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(resp_xml)
     )
   }
 
@@ -281,7 +271,7 @@ test_that("Client records last_request/last_response and clear_headers() resets 
   expect_identical(client$last_request$headers[["Content-Type"]], "text/xml; charset=utf-8")
   expect_true("SOAPAction" %in% names(client$last_request$headers))
   expect_match(client$last_request$body, "<soap:Header>.*AuthToken.*tok-1.*</soap:Header>")
-  expect_s3_class(client$last_response$response, "response")
+  expect_s3_class(client$last_response$response, "httr2_response")
   expect_s3_class(client$last_response$xml, "xml_document")
 
   expect_identical(client$clear_headers(), client)
@@ -293,8 +283,8 @@ test_that("Client records last_request/last_response and clear_headers() resets 
     class = "soap_fault"
   )
   expect_false(grepl("<soap:Header>", client$last_request$body))
-  expect_s3_class(client$last_response$response, "response")
-  expect_equal(client$last_response$response$status_code, 500L)
+  expect_s3_class(client$last_response$response, "httr2_response")
+  expect_equal(httr2::resp_status(client$last_response$response), 500L)
   expect_s3_class(client$last_response$xml, "xml_document")
   expect_false(inherits(xml2::xml_find_first(client$last_response$xml, ".//*[local-name()='Fault']"), "xml_missing"))
 
@@ -302,4 +292,98 @@ test_that("Client records last_request/last_response and clear_headers() resets 
   expect_error(client$Login(User = "u2", Password = "p2", Client = "c2"), "Transport failure")
   expect_match(client$last_request$body, "<User>u2</User>")
   expect_null(client$last_response)
+})
+
+test_that("Client supports httr2 config hooks (function and list) and with_mocked_responses()", {
+  wsdl_path <- testthat::test_path("testdata/valid_wsdls/BDTInteractive.xml")
+  wsdl <- WSDLParser$new(wsdl_path)
+  factory <- Factory$new(wsdl)
+  port_def <- wsdl$get_services()[[1]]$ports[[1]]
+
+  captured_req <- NULL
+  mock_transport <- function(req) {
+    captured_req <<- req
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><LoginResponse xmlns="http://barra.com/cp/bdti" /></soap:Body>',
+        "</soap:Envelope>"
+      ))
+    )
+  }
+
+  # 1. Function-based httr2 request modifier
+  client_fn <- Client$new(
+    wsdl,
+    port_def,
+    factory,
+    transport = mock_transport,
+    config = function(req) {
+      req |>
+        httr2::req_timeout(12) |>
+        httr2::req_headers(Authorization = "Bearer secret")
+    }
+  )
+  client_fn$Login(User = "u", Password = "p", Client = "c")
+  expect_s3_class(captured_req, "httr2_request")
+  expect_identical(captured_req$options$timeout_ms, 12000)
+  expect_identical(captured_req$headers[["Authorization"]], "Bearer secret")
+  expect_identical(client_fn$last_request$headers[["Authorization"]], "Bearer secret")
+
+  # 2. List-based declarative config
+  client_list <- Client$new(
+    wsdl,
+    port_def,
+    factory,
+    transport = mock_transport,
+    config = list(
+      timeout = 8,
+      headers = list(`X-Trace-Id` = "abc-123"),
+      options = list(ssl_verifypeer = 0L),
+      retry = list(max_tries = 2L)
+    )
+  )
+  client_list$Login(User = "u", Password = "p", Client = "c")
+  expect_identical(captured_req$options$timeout_ms, 8000)
+  expect_identical(captured_req$options$ssl_verifypeer, 0L)
+  expect_identical(captured_req$headers[["X-Trace-Id"]], "abc-123")
+  expect_identical(captured_req$policies$retry_max_tries, 2L)
+
+  # 3. Invalid config modifier return errors cleanly
+  client_bad_cfg <- Client$new(
+    wsdl,
+    port_def,
+    factory,
+    transport = mock_transport,
+    config = function(req) "not-a-request"
+  )
+  expect_error(
+    client_bad_cfg$Login(User = "u", Password = "p", Client = "c"),
+    "config modifier function must return an httr2_request object"
+  )
+
+  # 4. httr2::with_mocked_responses() works with default req_perform transport
+  client_default <- Client$new(wsdl, port_def, factory)
+  httr2::with_mocked_responses(
+    function(req) {
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        body = charToRaw(paste0(
+          '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+          '<soap:Body><LoginResponse xmlns="http://barra.com/cp/bdti" /></soap:Body>',
+          "</soap:Envelope>"
+        ))
+      )
+    },
+    {
+      res <- client_default$Login(User = "u", Password = "p", Client = "c")
+      expect_s3_class(res, "soap_object")
+      expect_identical(attr(res, "soap_type"), "LoginResponse")
+    }
+  )
 })

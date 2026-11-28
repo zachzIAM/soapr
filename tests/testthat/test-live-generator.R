@@ -50,36 +50,34 @@ test_that("Static Client Generator (BDTInteractive)", {
   expect_length(client$headers, 1)
 
   # Test transport injection
-  mock_transport <- function(url, action, body, config, handle) {
-    list(
-      status_code = 200,
-      content = charToRaw("<response>ok</response>")
+  mock_transport <- function(req) {
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw("<response>ok</response>")
     )
   }
 
   client_mock <- new_client(transport = mock_transport)
   expect_equal(client_mock$transport, mock_transport)
 
-  client_mock <- new_client(transport = mock_transport)
-  expect_equal(client_mock$transport, mock_transport)
-
   # Test Boolean Serialization
-  bool_mock <- function(url, action, body, config, handle) {
+  bool_mock <- function(req) {
+    action <- req$headers[["SOAPAction"]] %||% ""
+    body <- req$body$data
     if (grepl("GetCurrentSettings", action)) {
       # Check that boolean TRUE is serialized as "true" (lowercase)
       testthat::expect_true(grepl("<InclSessionOverride>true</InclSessionOverride>", body))
     }
-    structure(
-      list(
-        url = url,
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(paste0(
-          '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
-          "<soap:Body><response>ok</response></soap:Body></soap:Envelope>"
-        ))
-      ),
-      class = "response"
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        "<soap:Body><response>ok</response></soap:Body></soap:Envelope>"
+      ))
     )
   }
   client_bool <- new_client(transport = bool_mock)

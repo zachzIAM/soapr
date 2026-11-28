@@ -29,17 +29,15 @@ test_that("Static Client Generator support for multiple services and disjoint op
 
   # If we call OpA it should work (default is ServiceA/PortA)
   # Mock transport
-  client$transport <- function(...) {
-    structure(
-      list(
-        status_code = 200,
-        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
-        content = charToRaw(paste0(
-          '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
-          "<soap:Body><response>ok</response></soap:Body></soap:Envelope>"
-        ))
-      ),
-      class = "response"
+  client$transport <- function(req) {
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        "<soap:Body><response>ok</response></soap:Body></soap:Envelope>"
+      ))
     )
   }
   expect_error(client$OpA(), NA)

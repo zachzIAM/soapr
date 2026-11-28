@@ -47,12 +47,16 @@ client <- new_client()
 
 ### Configuration
 
-You can pass `httr` configuration options to `new_client` via the `config` argument.
+You can pass an `httr2` request modifier function or configuration list to `new_client` via the `config` argument.
 
 ```r
-# Basic Authentication
+# Basic Authentication and timeout via httr2
 client <- new_client(
-  config = httr::authenticate("user", "password")
+  config = function(req) {
+    req |>
+      httr2::req_auth_basic("user", "password") |>
+      httr2::req_timeout(30)
+  }
 )
 ```
 
@@ -67,18 +71,16 @@ client$add_header(header)
 
 ### Mocking
 
-Inject a custom transport function for testing.
+Inject a custom transport function taking an `httr2_request` for testing.
 
 ```r
-mock_transport <- function(url, action, body, config, handle) {
-  # Return a mock response
-  structure(
-    list(
-      status_code = 200,
-      content = charToRaw("<response>...</response>"),
-      headers = list("Content-Type" = "text/xml")
-    ),
-    class = "response"
+mock_transport <- function(req) {
+  # Return a mock httr2 response
+  httr2::response(
+    status_code = 200L,
+    url = req$url,
+    headers = list("Content-Type" = "text/xml"),
+    body = charToRaw("<response>...</response>")
   )
 }
 client <- new_client(transport = mock_transport)

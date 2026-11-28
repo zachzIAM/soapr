@@ -4,16 +4,11 @@ make_soap12_test_response <- function(
   status = 200L,
   content_type = "application/soap+xml; charset=utf-8"
 ) {
-  headers <- list(`Content-Type` = content_type)
-  structure(
-    list(
-      url = url,
-      status_code = as.integer(status),
-      headers = headers,
-      all_headers = list(list(status = as.integer(status), version = "HTTP/1.1", headers = headers)),
-      content = charToRaw(enc2utf8(body_text))
-    ),
-    class = "response"
+  httr2::response(
+    status_code = as.integer(status),
+    url = url,
+    headers = list(`Content-Type` = content_type),
+    body = charToRaw(enc2utf8(body_text))
   )
 }
 
@@ -198,23 +193,25 @@ test_that("Dynamic and static clients emit compliant SOAP 1.1 and SOAP 1.2 envel
   state$stat_reqs <- list()
   state$next_resp <- NULL
 
-  dyn_transport <- function(url, handle, body, ...) {
-    extra <- list(...)
-    headers <- unlist(lapply(extra, function(x) x$headers))
+  dyn_transport <- function(req) {
+    hdrs <- unclass(req$headers)
+    attr(hdrs, "redact") <- NULL
     state$dyn_reqs[[length(state$dyn_reqs) + 1L]] <- list(
-      url = url,
-      headers = as.list(headers),
-      body = body
+      url = req$url,
+      headers = as.list(hdrs),
+      body = req$body$data
     )
     state$next_resp
   }
 
-  stat_transport <- function(url, action, body, config, handle) {
+  stat_transport <- function(req) {
+    hdrs <- unclass(req$headers)
+    attr(hdrs, "redact") <- NULL
     state$stat_reqs[[length(state$stat_reqs) + 1L]] <- list(
-      url = url,
-      action = action,
-      headers = as.list(config$headers),
-      body = body
+      url = req$url,
+      action = hdrs[["SOAPAction"]],
+      headers = as.list(hdrs),
+      body = req$body$data
     )
     state$next_resp
   }
