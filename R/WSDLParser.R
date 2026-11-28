@@ -59,6 +59,10 @@ WSDLParser <- R6::R6Class(
         cache_dir <- trimws(cache_dir)
       }
 
+      if (private$is_remote_url(path_or_url)) {
+        path_or_url <- trimws(as.character(path_or_url))
+      }
+
       self$source <- path_or_url
       self$schema_loader <- schema_loader
       self$config <- config
@@ -833,11 +837,14 @@ WSDLParser <- R6::R6Class(
       stop("Unexpected response returned when fetching XML", call. = FALSE)
     },
 
-    fetch_remote_doc = function(uri, default_timeout = 10) {
+    fetch_remote_doc = function(uri, default_timeout = 10, check_cache = TRUE) {
+      uri <- trimws(as.character(uri))
       cache_file <- private$get_cache_file(uri)
-      cached_doc <- private$read_cached_doc(cache_file)
-      if (!is.null(cached_doc)) {
-        return(cached_doc)
+      if (check_cache) {
+        cached_doc <- private$read_cached_doc(cache_file)
+        if (!is.null(cached_doc)) {
+          return(cached_doc)
+        }
       }
 
       req <- httr2::request(uri)
@@ -853,21 +860,22 @@ WSDLParser <- R6::R6Class(
 
     fetch_wsdl_doc = function(path_or_url) {
       if (private$is_remote_url(path_or_url)) {
-        cache_file <- private$get_cache_file(path_or_url)
+        uri <- trimws(as.character(path_or_url))
+        cache_file <- private$get_cache_file(uri)
         cached_doc <- private$read_cached_doc(cache_file)
         if (!is.null(cached_doc)) {
           return(cached_doc)
         }
 
         if (!is.null(self$schema_loader) && is.null(self$fetcher)) {
-          res <- self$schema_loader(path_or_url)
+          res <- self$schema_loader(uri)
           if (!is.null(res)) {
             parsed <- private$parse_xml_payload(res)
             private$write_cached_bytes(cache_file, parsed$raw)
             return(parsed$doc)
           }
         }
-        return(private$fetch_remote_doc(path_or_url, default_timeout = 30))
+        return(private$fetch_remote_doc(uri, default_timeout = 30, check_cache = FALSE))
       }
 
       xml2::read_xml(path_or_url)
@@ -877,6 +885,7 @@ WSDLParser <- R6::R6Class(
       tryCatch(
         {
           if (private$is_remote_url(uri)) {
+            uri <- trimws(as.character(uri))
             cache_file <- private$get_cache_file(uri)
             cached_doc <- private$read_cached_doc(cache_file)
             if (!is.null(cached_doc)) {
@@ -893,7 +902,7 @@ WSDLParser <- R6::R6Class(
               return(parsed$doc)
             }
 
-            return(private$fetch_remote_doc(uri, default_timeout = 5))
+            return(private$fetch_remote_doc(uri, default_timeout = 5, check_cache = FALSE))
           }
 
           if (!is.null(self$schema_loader)) {
