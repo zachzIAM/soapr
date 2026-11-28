@@ -1,3 +1,8 @@
+# soapr 0.5.0 (2026-11-28)
+
+### Features
+- raise structured soap_fault S3 error conditions (624782f)
+
 # soapr 0.4.1 (2026-11-28)
 
 ### Bug Fixes
