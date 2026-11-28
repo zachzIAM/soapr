@@ -1,3 +1,11 @@
+# soapr 1.0.0 (2026-11-28)
+
+### Breaking Changes
+- Custom transport callbacks now receive a single httr2_request object and must return an httr2_response object across both dynamic Client and generated static Client. (ff6a8ff)
+
+### Bug Fixes
+- validate config hook and avoid redacted Authorization header in unit test (3e7c026)
+
 # soapr 0.7.0 (2026-11-28)
 
 ### Features
