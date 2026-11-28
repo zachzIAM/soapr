@@ -336,7 +336,7 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       expect_s3_class(dyn_unk, "xml_document")
       expect_s3_class(stat_unk, "xml_document")
 
-      # 5. SOAP 1.1 & SOAP 1.2 Fault parity
+      # 5. SOAP 1.1 & SOAP 1.2 Fault parity (including structured soap_fault condition)
       fault11_xml <- paste0(
         '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
         "<soap:Body><soap:Fault>",
@@ -350,17 +350,25 @@ test_that("dynamic and static clients achieve full request, deserialization, and
         fault11_xml,
         status = 500L
       )
-      dyn_err <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), error = function(e) e$message)
-      stat_err <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), error = function(e) e$message)
-      expect_identical(dyn_err, stat_err)
-      expect_match(stat_err, "SOAP Fault: \\[soap:Client\\] Invalid request")
-      expect_match(stat_err, "Detail: Field version missing")
+      dyn_cond11 <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), soap_fault = function(e) e)
+      stat_cond11 <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), soap_fault = function(e) e)
+      expect_s3_class(dyn_cond11, c("soap_fault", "error", "condition"))
+      expect_s3_class(stat_cond11, c("soap_fault", "error", "condition"))
+      expect_identical(dyn_cond11$code, "soap:Client")
+      expect_identical(dyn_cond11$reason, "Invalid request")
+      expect_identical(dyn_cond11$detail, "Field version missing")
+      expect_identical(dyn_cond11$soap_version, "1.1")
+      expect_null(dyn_cond11$subcode)
+      expect_identical(dyn_cond11, stat_cond11)
+      expect_match(stat_cond11$message, "SOAP Fault: \\[soap:Client\\] Invalid request")
+      expect_match(stat_cond11$message, "Detail: Field version missing")
 
       fault12_xml <- paste0(
         '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">',
         "<env:Body><env:Fault>",
-        "<env:Code><env:Value>env:Sender</env:Value></env:Code>",
-        "<env:Reason><env:Text>Bad payload</env:Text></env:Reason>",
+        "<env:Code><env:Value>env:Sender</env:Value>",
+        "<env:Subcode><env:Value>tns:InvalidPayload</env:Value></env:Subcode></env:Code>",
+        "<env:Reason><env:Text xml:lang=\"en\">Bad payload</env:Text></env:Reason>",
         "<env:Detail>Bad TagItem</env:Detail>",
         "</env:Fault></env:Body></env:Envelope>"
       )
@@ -369,9 +377,16 @@ test_that("dynamic and static clients achieve full request, deserialization, and
         fault12_xml,
         status = 500L
       )
-      dyn_err12 <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), error = function(e) e$message)
-      stat_err12 <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), error = function(e) e$message)
-      expect_identical(dyn_err12, stat_err12)
+      dyn_cond12 <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), soap_fault = function(e) e)
+      stat_cond12 <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), soap_fault = function(e) e)
+      expect_s3_class(dyn_cond12, c("soap_fault", "error", "condition"))
+      expect_s3_class(stat_cond12, c("soap_fault", "error", "condition"))
+      expect_identical(dyn_cond12$code, "env:Sender")
+      expect_identical(dyn_cond12$subcode, "tns:InvalidPayload")
+      expect_identical(dyn_cond12$reason, "Bad payload")
+      expect_identical(dyn_cond12$detail, "Bad TagItem")
+      expect_identical(dyn_cond12$soap_version, "1.2")
+      expect_identical(dyn_cond12, stat_cond12)
 
       # 6. Non-XML HTTP 500 error parity (no stray warning or debug log)
       state$next_response <- build_parity_response(
