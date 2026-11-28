@@ -1,3 +1,8 @@
+# soapr 1.1.0 (2026-11-28)
+
+### Features
+- support authenticated WSDL/XSD fetching and optional disk caching (7bf9125)
+
 # soapr 1.0.0 (2026-11-28)
 
 ### Breaking Changes
