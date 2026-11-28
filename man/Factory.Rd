@@ -30,6 +30,8 @@ Creates objects for SOAP requests.
 \item \href{#method-Factory-deserialize}{\code{Factory$deserialize()}}
 \item \href{#method-Factory-deserialize_dynamic}{\code{Factory$deserialize_dynamic()}}
 \item \href{#method-Factory-convert_builtin_type}{\code{Factory$convert_builtin_type()}}
+\item \href{#method-Factory-print}{\code{Factory$print()}}
+\item \href{#method-Factory-describe_type}{\code{Factory$describe_type()}}
 \item \href{#method-Factory-clone}{\code{Factory$clone()}}
 }
 }
@@ -168,6 +170,46 @@ Convert a value to a built-in R type.
 }
 \subsection{Returns}{
 The converted value.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Factory-print"></a>}}
+\if{latex}{\out{\hypertarget{method-Factory-print}{}}}
+\subsection{Method \code{print()}}{
+Print a concise summary of the Factory.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Factory$print(...)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{...}}{Additional arguments (unused).}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns \code{self}.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Factory-describe_type"></a>}}
+\if{latex}{\out{\hypertarget{method-Factory-describe_type}{}}}
+\subsection{Method \code{describe_type()}}{
+Describe a WSDL schema type.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Factory$describe_type(name)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{name}}{Type name to inspect.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns the type definition list.
 }
 }
 \if{html}{\out{<hr>}}

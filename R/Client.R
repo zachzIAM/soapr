@@ -287,6 +287,31 @@ Client <- R6::R6Class(
         response = response,
         deserialize_fn = function(r) self$serializer$deserialize_response(r)
       )
+    },
+
+    #' @description
+    #' Print a concise summary of the Client.
+    #' @param ... Additional arguments (unused).
+    #' @return Invisibly returns \code{self}.
+    print = function(...) {
+      soap_print_client_summary(
+        url = self$port_def$location,
+        soap_version = self$port_def$soap_version %||% "1.1",
+        headers_count = length(self$headers),
+        operations = self$operations,
+        schema = self$factory$types,
+        title = "<soapr::Client>"
+      )
+      invisible(self)
+    },
+
+    #' @description
+    #' Describe a SOAP operation.
+    #' @param name Operation name to inspect.
+    #' @return Invisibly returns the structured operation description list.
+    describe_operation = function(name) {
+      op <- self$operations[[name]]
+      soap_describe_operation(name, op, self$factory$types)
     }
   )
 )

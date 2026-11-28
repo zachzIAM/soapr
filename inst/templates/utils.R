@@ -145,3 +145,14 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   }
   invisible(TRUE)
 }
+
+#' Print a SOAP Object
+#'
+#' @param x A \code{soap_object} instance.
+#' @param ... Additional arguments (unused).
+#' @return Invisibly returns \code{x}.
+#' @export
+print.soap_object <- function(x, ...) {
+  soap_print_object(x)
+  invisible(x)
+}
