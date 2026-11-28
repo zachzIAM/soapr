@@ -32,6 +32,10 @@ Handles SOAP requests.
 
 \item{\code{headers}}{List of SOAP headers.}
 
+\item{\code{last_request}}{List with details of the most recent outgoing request.}
+
+\item{\code{last_response}}{List with raw response and parsed XML of the most recent response.}
+
 \item{\code{verbose}}{Logical, whether to print debug info.}
 }
 \if{html}{\out{</div>}}
@@ -41,6 +45,7 @@ Handles SOAP requests.
 \itemize{
 \item \href{#method-Client-new}{\code{Client$new()}}
 \item \href{#method-Client-add_header}{\code{Client$add_header()}}
+\item \href{#method-Client-clear_headers}{\code{Client$clear_headers()}}
 \item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
 \item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
 \item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
@@ -94,6 +99,16 @@ Add a SOAP header.
 }
 \if{html}{\out{</div>}}
 }
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Client-clear_headers"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-clear_headers}{}}}
+\subsection{Method \code{clear_headers()}}{
+Clear all attached SOAP headers.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Client$clear_headers()}\if{html}{\out{</div>}}
+}
+
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-add_operation_method"></a>}}
