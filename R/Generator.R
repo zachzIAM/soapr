@@ -116,9 +116,10 @@ Generator <- R6::R6Class(
         attribute_form_default = self$wsdl$attribute_form_default,
         target_namespace = self$wsdl$get_target_namespace()
       )
+      runtime <- private$read_template("runtime.R")
       template <- private$read_template("utils.R")
-      content <- whisker::whisker.render(template, view)
-      writeLines(content, file.path(path, "R", "utils.R"))
+      wrappers <- whisker::whisker.render(template, view)
+      writeLines(c(runtime, "", wrappers), file.path(path, "R", "utils.R"))
     },
 
     #' @description
