@@ -32,6 +32,9 @@ Represents a SOAP service.
 \item \href{#method-Service-new}{\code{Service$new()}}
 \item \href{#method-Service-list_services}{\code{Service$list_services()}}
 \item \href{#method-Service-list_ports}{\code{Service$list_ports()}}
+\item \href{#method-Service-print}{\code{Service$print()}}
+\item \href{#method-Service-describe_operation}{\code{Service$describe_operation()}}
+\item \href{#method-Service-describe_type}{\code{Service$describe_type()}}
 \item \href{#method-Service-clone}{\code{Service$clone()}}
 }
 }
@@ -82,6 +85,66 @@ List all available ports for the current service.
 
 \subsection{Returns}{
 A character vector of port names.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Service-print"></a>}}
+\if{latex}{\out{\hypertarget{method-Service-print}{}}}
+\subsection{Method \code{print()}}{
+Print a concise summary of the Service.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Service$print(...)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{...}}{Additional arguments (unused).}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns \code{self}.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Service-describe_operation"></a>}}
+\if{latex}{\out{\hypertarget{method-Service-describe_operation}{}}}
+\subsection{Method \code{describe_operation()}}{
+Describe a SOAP operation on the active port.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Service$describe_operation(name)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{name}}{Operation name to inspect.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns the structured operation description list.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Service-describe_type"></a>}}
+\if{latex}{\out{\hypertarget{method-Service-describe_type}{}}}
+\subsection{Method \code{describe_type()}}{
+Describe a WSDL schema type.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Service$describe_type(name)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{name}}{Type name to inspect.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns the type definition list.
 }
 }
 \if{html}{\out{<hr>}}

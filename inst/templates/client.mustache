@@ -83,6 +83,34 @@ Client <- R6::R6Class(
       self$headers <- list()
       invisible(self)
     },
+
+    #' @description
+    #' Print a concise summary of the Client.
+    #' @param ... Additional arguments (unused).
+    #' @return Invisibly returns \code{self}.
+    print = function(...) {
+      soap_ver <- if (!is.null(self$port_def$soap_version)) self$port_def$soap_version else "1.1"
+      soap_print_client_summary(
+        url = self$url,
+        soap_version = soap_ver,
+        headers_count = length(self$headers),
+        operations = self$port_def$operations,
+        schema = get_schema(),
+        title = "<Client>",
+        service_name = self$service_name,
+        port_name = self$port_name
+      )
+      invisible(self)
+    },
+
+    #' @description
+    #' Describe a SOAP operation.
+    #' @param name Operation name to inspect.
+    #' @return Invisibly returns the structured operation description list.
+    describe_operation = function(name) {
+      op <- self$port_def$operations[[name]]
+      soap_describe_operation(name, op, get_schema())
+    },
     {{#operations}}
 
     #' @description {{{doc}}}

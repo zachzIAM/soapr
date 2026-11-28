@@ -92,6 +92,66 @@ Service <- R6::R6Class(
         return(character(0))
       }
       unname(purrr::map_chr(svc$ports, "name"))
+    },
+
+    #' @description
+    #' Print a concise summary of the Service.
+    #' @param ... Additional arguments (unused).
+    #' @return Invisibly returns \code{self}.
+    print = function(...) {
+      services <- tryCatch(self$wsdl$get_services(), error = function(e) list())
+      svc_names <- if (length(services) > 0L) {
+        unname(vapply(services, function(s) s$name %||% "", character(1)))
+      } else {
+        character(0)
+      }
+      ports <- tryCatch(self$list_ports(), error = function(e) character(0))
+      soap_ver <- if (!is.null(self$client) && !is.null(self$client$port_def)) {
+        self$client$port_def$soap_version %||% "1.1"
+      } else {
+        "1.1"
+      }
+      endpoint <- if (!is.null(self$client) && !is.null(self$client$port_def)) {
+        self$client$port_def$location %||% "(none)"
+      } else {
+        "(none)"
+      }
+      n_ops <- if (!is.null(self$client) && !is.null(self$client$operations)) {
+        length(self$client$operations)
+      } else {
+        0L
+      }
+
+      cat("<soapr::Service>\n")
+      cat(sprintf("  Service:    %s", self$service_name %||% "(none)"))
+      if (length(svc_names) > 1L) {
+        cat(sprintf(" (available: %s)", paste(svc_names, collapse = ", ")))
+      }
+      cat("\n")
+      cat(sprintf("  Port:       %s (SOAP %s)", self$port_name %||% "(none)", soap_ver))
+      if (length(ports) > 1L) {
+        cat(sprintf(" (available: %s)", paste(ports, collapse = ", ")))
+      }
+      cat("\n")
+      cat(sprintf("  Endpoint:   %s\n", endpoint))
+      cat(sprintf("  Operations: %d\n", n_ops))
+      invisible(self)
+    },
+
+    #' @description
+    #' Describe a SOAP operation on the active port.
+    #' @param name Operation name to inspect.
+    #' @return Invisibly returns the structured operation description list.
+    describe_operation = function(name) {
+      self$client$describe_operation(name)
+    },
+
+    #' @description
+    #' Describe a WSDL schema type.
+    #' @param name Type name to inspect.
+    #' @return Invisibly returns the type definition list.
+    describe_type = function(name) {
+      self$factory$describe_type(name)
     }
   )
 )

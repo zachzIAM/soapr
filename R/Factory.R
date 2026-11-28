@@ -260,6 +260,37 @@ Factory <- R6::R6Class(
     #' @return The converted value.
     convert_builtin_type = function(val, type_name) {
       soap_convert_builtin_type(val, type_name)
+    },
+
+    #' @description
+    #' Print a concise summary of the Factory.
+    #' @param ... Additional arguments (unused).
+    #' @return Invisibly returns \code{self}.
+    print = function(...) {
+      soap_print_factory_summary(self$types, title = "<soapr::Factory>")
+      invisible(self)
+    },
+
+    #' @description
+    #' Describe a WSDL schema type.
+    #' @param name Type name to inspect.
+    #' @return Invisibly returns the type definition list.
+    describe_type = function(name) {
+      soap_describe_type(name, self$types)
     }
   )
 )
+
+#' Print a SOAP Object
+#'
+#' Formats and prints a \code{soap_object} instance concisely, showing its
+#' SOAP type, attributes, and field values.
+#'
+#' @param x A \code{soap_object} instance.
+#' @param ... Additional arguments (unused).
+#' @return Invisibly returns \code{x}.
+#' @export
+print.soap_object <- function(x, ...) {
+  soap_print_object(x)
+  invisible(x)
+}

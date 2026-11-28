@@ -5,6 +5,22 @@
 TypeFactory <- R6::R6Class(
   "TypeFactory",
   public = list(
+    #' @description
+    #' Print a concise summary of the TypeFactory.
+    #' @param ... Additional arguments (unused).
+    #' @return Invisibly returns \code{self}.
+    print = function(...) {
+      soap_print_factory_summary(get_schema(), title = "<TypeFactory>")
+      invisible(self)
+    },
+
+    #' @description
+    #' Describe a WSDL schema type.
+    #' @param name Type name to inspect.
+    #' @return Invisibly returns the type definition list.
+    describe_type = function(name) {
+      soap_describe_type(name, get_schema())
+    }{{#has_types}},{{/has_types}}
 
     {{#types}}
     #' @description {{{doc}}}

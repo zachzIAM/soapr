@@ -49,6 +49,8 @@ Handles SOAP requests.
 \item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
 \item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
 \item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
+\item \href{#method-Client-print}{\code{Client$print()}}
+\item \href{#method-Client-describe_operation}{\code{Client$describe_operation()}}
 \item \href{#method-Client-clone}{\code{Client$clone()}}
 }
 }
@@ -164,6 +166,46 @@ Handle SOAP Faults.
 \item{\code{response}}{The httr response object.}
 }
 \if{html}{\out{</div>}}
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Client-print"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-print}{}}}
+\subsection{Method \code{print()}}{
+Print a concise summary of the Client.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Client$print(...)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{...}}{Additional arguments (unused).}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns \code{self}.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Client-describe_operation"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-describe_operation}{}}}
+\subsection{Method \code{describe_operation()}}{
+Describe a SOAP operation.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Client$describe_operation(name)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{name}}{Operation name to inspect.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+Invisibly returns the structured operation description list.
 }
 }
 \if{html}{\out{<hr>}}

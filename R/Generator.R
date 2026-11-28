@@ -522,7 +522,7 @@ Generator <- R6::R6Class(
         type_list[[length(type_list)]]$last <- TRUE
       }
 
-      return(list(types = type_list))
+      return(list(types = type_list, has_types = length(type_list) > 0L))
     },
     collect_all_operations = function() {
       all_ops <- list()
