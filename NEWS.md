@@ -1,3 +1,8 @@
+# soapr 0.6.0 (2026-11-28)
+
+### Features
+- add last_request, last_response, and clear_headers() to Client (10b92d9)
+
 # soapr 0.5.0 (2026-11-28)
 
 ### Features
