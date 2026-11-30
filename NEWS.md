@@ -1,3 +1,8 @@
+# soapr 1.3.0 (2026-11-30)
+
+### Features
+- support per-type namespaces, xsi:nil, xsi:type polymorphism, and xsd:base64Binary (df71254)
+
 # soapr 1.2.0 (2026-11-30)
 
 ### Features
