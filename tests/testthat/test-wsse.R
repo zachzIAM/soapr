@@ -208,6 +208,36 @@ test_that("WSSecurity timestamp() emits UTC Created/Expires and supports charact
     "2026-01-15T12:31:00Z"
   )
 
+  # Non-UTC ISO-8601 offset strings compute Expires accurately in UTC
+  offset_ts <- wsse$timestamp(created = "2026-01-15T12:30:00-05:00", ttl = 300)
+  expect_identical(
+    xml_text(xml_find_first(offset_ts, "./*[local-name()='Created']")),
+    "2026-01-15T12:30:00-05:00"
+  )
+  expect_identical(
+    xml_text(xml_find_first(offset_ts, "./*[local-name()='Expires']")),
+    "2026-01-15T17:35:00Z"
+  )
+
+  # include_timestamp preserves fractional created text consistently in both elements
+  frac_sec <- wsse$username_token(
+    "user1",
+    "1234",
+    password_type = "PasswordDigest",
+    nonce = openssl::base64_decode("juVKtZ22NkCZfPadWjVAs2UAAAAAAA=="),
+    created = "2016-03-24T06:16:28.732Z",
+    include_timestamp = TRUE,
+    ttl = 300
+  )
+  expect_identical(
+    xml_text(xml_find_first(frac_sec, ".//*[local-name()='Timestamp']/*[local-name()='Created']")),
+    "2016-03-24T06:16:28.732Z"
+  )
+  expect_identical(
+    xml_text(xml_find_first(frac_sec, ".//*[local-name()='UsernameToken']/*[local-name()='Created']")),
+    "2016-03-24T06:16:28.732Z"
+  )
+
   explicit <- wsse$timestamp(created = "custom-created", expires = "custom-expires")
   expect_identical(xml_text(xml_find_first(explicit, "./*[local-name()='Created']")), "custom-created")
   expect_identical(xml_text(xml_find_first(explicit, "./*[local-name()='Expires']")), "custom-expires")
@@ -253,5 +283,9 @@ test_that("WSSecurity validates invalid inputs", {
   expect_error(wsse$timestamp(ttl = -1), "ttl")
   expect_error(wsse$timestamp(ttl = NA_real_), "ttl")
   expect_error(wsse$timestamp(created = "not-a-timestamp"), "unparseable created string")
+  expect_error(
+    wsse$username_token("user", "pw", created = "not-a-timestamp", include_timestamp = TRUE),
+    "unparseable created string"
+  )
   expect_error(wsse$timestamp(wrap_security = NA), "wrap_security")
 })

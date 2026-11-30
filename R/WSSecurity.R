@@ -91,9 +91,8 @@ WSSecurity <- R6::R6Class(
       )
 
       if (include_timestamp) {
-        ts_created <- if (!is.null(created_info$time)) created_info$time else created_info$text
         ts_node <- xml2::xml_add_child(security, "wsu:Timestamp")
-        private$populate_timestamp_node(ts_node, ttl = ttl, created = ts_created)
+        private$populate_timestamp_node(ts_node, ttl = ttl, created_info = created_info)
       }
 
       token <- xml2::xml_add_child(security, "wsse:UsernameToken")
@@ -200,17 +199,16 @@ WSSecurity <- R6::R6Class(
       }
       if (is.character(ts) && length(ts) == 1L && !is.na(ts) && nzchar(trimws(ts))) {
         text <- trimws(ts)
-        parsed <- as.POSIXct(strptime(text, "%Y-%m-%dT%H:%M:%OSZ", tz = "UTC"))
-        if (is.na(parsed)) {
-          parsed <- as.POSIXct(strptime(text, "%Y-%m-%dT%H:%M:%OS", tz = "UTC"))
-        }
+        parsed <- soap_parse_xsd_datetime(text)
         return(list(time = parsed, text = text))
       }
       stop("Timestamp must be NULL, a POSIXt object, or a non-empty character string", call. = FALSE)
     },
 
-    resolve_timestamp_pair = function(ttl = 300, created = NULL, expires = NULL) {
-      created_info <- private$resolve_timestamp_value(created)
+    resolve_timestamp_pair = function(ttl = 300, created = NULL, expires = NULL, created_info = NULL) {
+      if (is.null(created_info)) {
+        created_info <- private$resolve_timestamp_value(created)
+      }
       if (!is.null(expires)) {
         expires_text <- private$resolve_timestamp_value(expires)$text
         return(list(created = created_info$text, expires = expires_text))
@@ -229,8 +227,19 @@ WSSecurity <- R6::R6Class(
       )
     },
 
-    populate_timestamp_node = function(ts_node, ttl = 300, created = NULL, expires = NULL) {
-      pair <- private$resolve_timestamp_pair(ttl = ttl, created = created, expires = expires)
+    populate_timestamp_node = function(
+      ts_node,
+      ttl = 300,
+      created = NULL,
+      expires = NULL,
+      created_info = NULL
+    ) {
+      pair <- private$resolve_timestamp_pair(
+        ttl = ttl,
+        created = created,
+        expires = expires,
+        created_info = created_info
+      )
       xml2::xml_add_child(ts_node, "wsu:Created", pair$created)
       xml2::xml_add_child(ts_node, "wsu:Expires", pair$expires)
       ts_node
