@@ -4,7 +4,7 @@ get_active_default_ns <- soap_get_active_default_ns
 
 add_namespaced_child <- soap_add_namespaced_child
 
-build_xml_node <- function(parent, name, value, ns = NULL) {
+build_xml_node <- function(parent, name, value, ns = NULL, elem_def = NULL) {
   soap_build_xml_node(
     parent = parent,
     name = name,
@@ -13,7 +13,9 @@ build_xml_node <- function(parent, name, value, ns = NULL) {
     element_form_default = "{{{element_form_default}}}",
     attribute_form_default = "{{{attribute_form_default}}}",
     target_namespace = "{{{target_namespace}}}",
-    target_namespace_prefix = "tns"
+    target_namespace_prefix = "tns",
+    schema = get_schema(),
+    elem_def = elem_def
   )
 }
 
@@ -99,6 +101,10 @@ extract_response_object <- function(content, schema, factory) {
 build_request <- soap_build_request
 
 check_soap_type <- function(obj, expected_type, arg_name) {
+  if (is.null(obj) || soap_is_nil(obj)) {
+    return(invisible(TRUE))
+  }
+
   if (is.list(obj) && !inherits(obj, "soap_object")) {
     for (i in seq_along(obj)) {
       check_soap_type(obj[[i]], expected_type, sprintf("%s[[%d]]", arg_name, i))
@@ -122,7 +128,7 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   }
 
   actual_type <- attr(obj, "soap_type")
-  if (!identical(actual_type, expected_type)) {
+  if (!soap_is_subtype(actual_type, expected_type, get_schema())) {
     stop(
       sprintf(
         "Argument '%s' must be of SOAP type '%s', but got '%s'.",

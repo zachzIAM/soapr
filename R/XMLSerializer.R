@@ -14,6 +14,8 @@ XMLSerializer <- R6::R6Class(
     target_namespace = NULL,
     #' @field target_namespace_prefix The prefix for target namespace (default "tns").
     target_namespace_prefix = "tns",
+    #' @field schema Optional schema type definitions list for per-type namespaces and nillable flags.
+    schema = NULL,
 
     #' @description
     #' Initialize the XMLSerializer.
@@ -21,16 +23,19 @@ XMLSerializer <- R6::R6Class(
     #' @param attribute_form_default The attributeFormDefault value.
     #' @param target_namespace The target namespace.
     #' @param target_namespace_prefix The prefix for target namespace.
+    #' @param schema Optional schema type definitions list.
     initialize = function(
       element_form_default = "unqualified",
       attribute_form_default = "unqualified",
       target_namespace = NULL,
-      target_namespace_prefix = "tns"
+      target_namespace_prefix = "tns",
+      schema = NULL
     ) {
       self$element_form_default <- element_form_default
       self$attribute_form_default <- attribute_form_default
       self$target_namespace <- target_namespace
       self$target_namespace_prefix <- target_namespace_prefix
+      self$schema <- schema
     },
 
     #' @description
@@ -39,7 +44,8 @@ XMLSerializer <- R6::R6Class(
     #' @param name The name of the element.
     #' @param value The value to serialize.
     #' @param ns The namespace to use (optional).
-    serialize = function(parent, name, value, ns = NULL) {
+    #' @param elem_def Optional element definition metadata from the schema.
+    serialize = function(parent, name, value, ns = NULL, elem_def = NULL) {
       soap_build_xml_node(
         parent = parent,
         name = name,
@@ -48,7 +54,9 @@ XMLSerializer <- R6::R6Class(
         element_form_default = self$element_form_default,
         attribute_form_default = self$attribute_form_default,
         target_namespace = self$target_namespace,
-        target_namespace_prefix = self$target_namespace_prefix
+        target_namespace_prefix = self$target_namespace_prefix,
+        schema = self$schema,
+        elem_def = elem_def
       )
     },
 

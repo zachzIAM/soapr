@@ -355,13 +355,42 @@ Generator <- R6::R6Class(
                     is_optional <- FALSE
                   }
 
+                  is_nillable <- !is.null(item_def) && isTRUE(item_def$nillable)
+
                   if (is_optional) {
-                    # Optional: default to NA, validate only if not NA
+                    # Optional: default to NA, validate only if not NULL/nil/NA
                     item$arg <- sprintf("%s = NA", item$name)
                     validations <<- c(
                       validations,
                       sprintf(
-                        "if (!is.na(%s)) %s <- match.arg(%s, %s)",
+                        paste0(
+                          "if (!is.null(%s) && !soap_is_nil(%s) && ",
+                          "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
+                        ),
+                        item$name,
+                        item$name,
+                        item$name,
+                        item$name,
+                        item$name,
+                        item$name,
+                        item$name,
+                        choices_vec
+                      )
+                    )
+                  } else if (is_nillable) {
+                    # Required nillable: no default, allow NULL/soap_nil()/NA to serialize as xsi:nil="true"
+                    item$arg <- item$name
+                    validations <<- c(
+                      validations,
+                      sprintf(
+                        paste0(
+                          "if (!is.null(%s) && !soap_is_nil(%s) && ",
+                          "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
+                        ),
+                        item$name,
+                        item$name,
+                        item$name,
+                        item$name,
                         item$name,
                         item$name,
                         item$name,
@@ -369,7 +398,7 @@ Generator <- R6::R6Class(
                       )
                     )
                   } else {
-                    # Required: STRICT - No default, explicit choices in match.arg
+                    # Required non-nillable: STRICT - No default, explicit choices in match.arg
                     item$arg <- item$name
                     validations <<- c(
                       validations,
@@ -469,9 +498,15 @@ Generator <- R6::R6Class(
               )
               choices_vec <- sprintf("c(%s)", vals_str)
 
-              # Guard NA default while validating explicit enum values
+              # Guard NULL/soap_nil/NA default while validating explicit enum values
               validation_code <- sprintf(
-                "if (!(length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)",
+                paste0(
+                  "if (!is.null(%s) && !soap_is_nil(%s) && ",
+                  "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
+                ),
+                arg_name,
+                arg_name,
+                arg_name,
                 arg_name,
                 arg_name,
                 arg_name,
@@ -668,11 +703,19 @@ Generator <- R6::R6Class(
 
           # Validation
           if (is_enum) {
-            if (is_optional) {
+            is_nillable <- isTRUE(elem_def$nillable)
+            if (is_optional || is_nillable) {
               validations <<- c(
                 validations,
                 sprintf(
-                  "if (!is.na(%s)) %s <- match.arg(%s, %s)",
+                  paste0(
+                    "if (!is.null(%s) && !soap_is_nil(%s) && ",
+                    "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
+                  ),
+                  elem_name,
+                  elem_name,
+                  elem_name,
+                  elem_name,
                   elem_name,
                   elem_name,
                   elem_name,
