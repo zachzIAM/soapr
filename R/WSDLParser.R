@@ -386,7 +386,8 @@ WSDLParser <- R6::R6Class(
               ct,
               schema_ns = schema_ns,
               type_name = name,
-              nested_collector = nested_collector
+              nested_collector = nested_collector,
+              schema_meta = entry
             )
           }
         }
@@ -395,7 +396,7 @@ WSDLParser <- R6::R6Class(
         for (st in simple_types) {
           name <- xml2::xml_attr(st, "name")
           if (!is.na(name)) {
-            types[[name]] <- self$parse_simple_type(st, schema_ns = schema_ns)
+            types[[name]] <- self$parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry)
           }
         }
 
@@ -411,21 +412,31 @@ WSDLParser <- R6::R6Class(
               ct,
               schema_ns = schema_ns,
               type_name = name,
-              nested_collector = nested_collector
+              nested_collector = nested_collector,
+              schema_meta = entry
             )
           } else {
             st <- xml2::xml_find_first(el, "./xsd:simpleType", schema_ns)
             if (!is_xml_missing(st)) {
-              types[[name]] <- self$parse_simple_type(st, schema_ns = schema_ns)
+              types[[name]] <- self$parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry)
             } else {
               type_attr <- self$strip_ns(xml2::xml_attr(el, "type"))
               if (!is.na(type_attr)) {
-                types[[name]] <- list(
+                el_def <- list(
                   kind = "element",
                   name = name,
                   type = type_attr,
+                  nillable = tolower(trimws(xml2::xml_attr(el, "nillable"))) %in% c("true", "1"),
                   documentation = self$parse_documentation(el, schema_ns = schema_ns)
                 )
+                if (
+                  !is.null(entry$target_namespace) &&
+                    !is.na(entry$target_namespace) &&
+                    nzchar(entry$target_namespace)
+                ) {
+                  el_def$target_namespace <- entry$target_namespace
+                }
+                types[[name]] <- el_def
               }
             }
           }
@@ -448,14 +459,48 @@ WSDLParser <- R6::R6Class(
     #' @param type_name Optional enclosing type name for scoping inline anonymous subtypes.
     #' @param visited Visited base type names to prevent inheritance cycles.
     #' @param nested_collector Optional environment collecting inline anonymous subtypes.
+    #' @param schema_meta Optional schema metadata list (`target_namespace`,
+    #'   `element_form_default`, `attribute_form_default`).
     #' @return A list representing the complex type.
     parse_complex_type = function(
       node,
       schema_ns = self$ns,
       type_name = NULL,
       visited = character(0),
-      nested_collector = NULL
+      nested_collector = NULL,
+      schema_meta = NULL
     ) {
+      owner_tns <- if (
+        !is.null(schema_meta$target_namespace) &&
+          length(schema_meta$target_namespace) == 1L &&
+          !is.na(schema_meta$target_namespace) &&
+          nzchar(schema_meta$target_namespace)
+      ) {
+        schema_meta$target_namespace
+      } else {
+        NULL
+      }
+      owner_efd <- if (
+        !is.null(schema_meta$element_form_default) &&
+          length(schema_meta$element_form_default) == 1L &&
+          !is.na(schema_meta$element_form_default) &&
+          nzchar(schema_meta$element_form_default)
+      ) {
+        schema_meta$element_form_default
+      } else {
+        NULL
+      }
+      owner_afd <- if (
+        !is.null(schema_meta$attribute_form_default) &&
+          length(schema_meta$attribute_form_default) == 1L &&
+          !is.na(schema_meta$attribute_form_default) &&
+          nzchar(schema_meta$attribute_form_default)
+      ) {
+        schema_meta$attribute_form_default
+      } else {
+        NULL
+      }
+
       effective_name <- if (
         !is.null(type_name) &&
           length(type_name) == 1L &&
@@ -474,6 +519,7 @@ WSDLParser <- R6::R6Class(
       elem_defs <- list()
       is_simple_content <- FALSE
       simple_base <- NULL
+      complex_base <- NULL
 
       # Check simpleContent (text value + attributes)
       sc_node <- xml2::xml_find_first(node, "./xsd:simpleContent/xsd:extension", schema_ns)
@@ -494,7 +540,8 @@ WSDLParser <- R6::R6Class(
               schema_ns = base_res$ns,
               type_name = simple_base,
               visited = c(visited, simple_base),
-              nested_collector = nested_collector
+              nested_collector = nested_collector,
+              schema_meta = base_res$schema_meta
             )
             attr_defs <- c(attr_defs, base_def$attributes)
             if (isTRUE(base_def$simple_content) && !is.null(base_def$base)) {
@@ -511,7 +558,7 @@ WSDLParser <- R6::R6Class(
         doc <- self$parse_documentation(node, schema_ns = schema_ns)
         value_field <- if ("value" %in% names(attr_defs)) ".value" else "value"
 
-        return(list(
+        sc_res <- list(
           kind = "complex",
           attributes = attr_defs,
           elements = list(),
@@ -519,7 +566,11 @@ WSDLParser <- R6::R6Class(
           base = simple_base,
           value_field = value_field,
           documentation = doc
-        ))
+        )
+        if (!is.null(owner_tns)) sc_res$target_namespace <- owner_tns
+        if (!is.null(owner_efd)) sc_res$element_form_default <- owner_efd
+        if (!is.null(owner_afd)) sc_res$attribute_form_default <- owner_afd
+        return(sc_res)
       }
 
       # Check complexContent inheritance (extension / restriction)
@@ -532,6 +583,9 @@ WSDLParser <- R6::R6Class(
 
       if (!is_xml_missing(cc_node)) {
         base_name <- self$strip_ns(xml2::xml_attr(cc_node, "base"))
+        if (!is.null(base_name) && !is.na(base_name) && nzchar(base_name)) {
+          complex_base <- base_name
+        }
         if (!is.null(base_name) && !is.na(base_name) && nzchar(base_name) && !base_name %in% visited) {
           base_res <- private$find_complex_type(base_name)
           if (!is.null(base_res)) {
@@ -540,7 +594,8 @@ WSDLParser <- R6::R6Class(
               schema_ns = base_res$ns,
               type_name = base_name,
               visited = c(visited, base_name),
-              nested_collector = nested_collector
+              nested_collector = nested_collector,
+              schema_meta = base_res$schema_meta
             )
             for (an in names(base_def$attributes)) {
               attr_defs[[an]] <- base_def$attributes[[an]]
@@ -568,17 +623,31 @@ WSDLParser <- R6::R6Class(
         e <- item$node
         name <- xml2::xml_attr(e, "name")
         type <- self$strip_ns(xml2::xml_attr(e, "type"))
+        elem_is_ref <- FALSE
+        elem_tns <- owner_tns
+        elem_nillable <- tolower(trimws(xml2::xml_attr(e, "nillable"))) %in% c("true", "1")
 
         # Handle ref across all collected schemas (inline, imported, included)
         if (is.na(name)) {
           ref <- self$strip_ns(xml2::xml_attr(e, "ref"))
           if (!is.na(ref)) {
             name <- ref
+            elem_is_ref <- TRUE
             resolved <- private$find_global_element(ref)
 
             if (!is.null(resolved)) {
               global_elem <- resolved$node
               global_ns <- resolved$ns
+              if (
+                !is.null(resolved$schema_meta$target_namespace) &&
+                  !is.na(resolved$schema_meta$target_namespace) &&
+                  nzchar(resolved$schema_meta$target_namespace)
+              ) {
+                elem_tns <- resolved$schema_meta$target_namespace
+              }
+              if (!elem_nillable) {
+                elem_nillable <- tolower(trimws(xml2::xml_attr(global_elem, "nillable"))) %in% c("true", "1")
+              }
               ref_type <- self$strip_ns(xml2::xml_attr(global_elem, "type"))
               if (!is.na(ref_type)) {
                 type <- ref_type
@@ -610,14 +679,15 @@ WSDLParser <- R6::R6Class(
               schema_ns = schema_ns,
               type_name = nested_prefix,
               visited = visited,
-              nested_collector = nested_collector
+              nested_collector = nested_collector,
+              schema_meta = schema_meta
             )
             if (!is.null(nested_collector)) {
               nested_collector$types[[nested_prefix]] <- nested_def
             }
           } else if (!is_xml_missing(inline_st)) {
             type <- nested_prefix
-            nested_st <- self$parse_simple_type(inline_st, schema_ns = schema_ns)
+            nested_st <- self$parse_simple_type(inline_st, schema_ns = schema_ns, schema_meta = schema_meta)
             if (!is.null(nested_collector)) {
               nested_collector$types[[nested_prefix]] <- nested_st
             }
@@ -633,14 +703,22 @@ WSDLParser <- R6::R6Class(
           if (is.na(elem_max) && !is.null(item$inherited_max) && !is.na(item$inherited_max)) {
             elem_max <- item$inherited_max
           }
-          elem_defs[[name]] <- list(
+          edef <- list(
             name = name,
             type = type,
             minOccurs = elem_min,
             maxOccurs = elem_max,
             default = xml2::xml_attr(e, "default"),
+            nillable = elem_nillable,
             documentation = self$parse_documentation(e, schema_ns = schema_ns)
           )
+          if (elem_is_ref) {
+            edef$is_ref <- TRUE
+          }
+          if (!is.null(elem_tns)) {
+            edef$target_namespace <- elem_tns
+          }
+          elem_defs[[name]] <- edef
         }
       }
 
@@ -651,6 +729,18 @@ WSDLParser <- R6::R6Class(
         elements = elem_defs,
         documentation = doc
       )
+      if (!is.null(complex_base)) {
+        res$base <- complex_base
+      }
+      if (!is.null(owner_tns)) {
+        res$target_namespace <- owner_tns
+      }
+      if (!is.null(owner_efd)) {
+        res$element_form_default <- owner_efd
+      }
+      if (!is.null(owner_afd)) {
+        res$attribute_form_default <- owner_afd
+      }
       if (is_simple_content) {
         res$simple_content <- TRUE
         res$base <- simple_base
@@ -663,19 +753,29 @@ WSDLParser <- R6::R6Class(
     #' Parse a simpleType node.
     #' @param node The simpleType xml_node.
     #' @param schema_ns Namespace vector to use for XPath queries on this schema.
+    #' @param schema_meta Optional schema metadata list.
     #' @return A list representing the simple type.
-    parse_simple_type = function(node, schema_ns = self$ns) {
+    parse_simple_type = function(node, schema_ns = self$ns, schema_meta = NULL) {
       restriction <- xml2::xml_find_first(node, "./xsd:restriction", schema_ns)
       base <- self$strip_ns(xml2::xml_attr(restriction, "base"))
 
       enums <- xml2::xml_find_all(restriction, "./xsd:enumeration", schema_ns)
       values <- xml2::xml_attr(enums, "value")
 
-      list(
+      res <- list(
         kind = "simple",
         base = base,
         values = values
       )
+      if (
+        !is.null(schema_meta$target_namespace) &&
+          length(schema_meta$target_namespace) == 1L &&
+          !is.na(schema_meta$target_namespace) &&
+          nzchar(schema_meta$target_namespace)
+      ) {
+        res$target_namespace <- schema_meta$target_namespace
+      }
+      res
     },
 
     #' @description
@@ -1029,7 +1129,7 @@ WSDLParser <- R6::R6Class(
       for (entry in self$schemas) {
         node <- xml2::xml_find_first(entry$node, xpath, entry$ns)
         if (!is_xml_missing(node)) {
-          return(list(node = node, ns = entry$ns))
+          return(list(node = node, ns = entry$ns, schema_meta = entry))
         }
       }
       NULL
@@ -1040,7 +1140,7 @@ WSDLParser <- R6::R6Class(
       for (entry in self$schemas) {
         node <- xml2::xml_find_first(entry$node, xpath, entry$ns)
         if (!is_xml_missing(node)) {
-          return(list(node = node, ns = entry$ns))
+          return(list(node = node, ns = entry$ns, schema_meta = entry))
         }
       }
       NULL

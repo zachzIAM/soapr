@@ -264,7 +264,8 @@ Parse a complexType node.
   schema_ns = self$ns,
   type_name = NULL,
   visited = character(0),
-  nested_collector = NULL
+  nested_collector = NULL,
+  schema_meta = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -280,6 +281,9 @@ Parse a complexType node.
 \item{\code{visited}}{Visited base type names to prevent inheritance cycles.}
 
 \item{\code{nested_collector}}{Optional environment collecting inline anonymous subtypes.}
+
+\item{\code{schema_meta}}{Optional schema metadata list (\code{target_namespace},
+\code{element_form_default}, \code{attribute_form_default}).}
 }
 \if{html}{\out{</div>}}
 }
@@ -293,7 +297,7 @@ A list representing the complex type.
 \subsection{Method \code{parse_simple_type()}}{
 Parse a simpleType node.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_simple_type(node, schema_ns = self$ns)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_simple_type(node, schema_ns = self$ns, schema_meta = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -302,6 +306,8 @@ Parse a simpleType node.
 \item{\code{node}}{The simpleType xml_node.}
 
 \item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
+
+\item{\code{schema_meta}}{Optional schema metadata list.}
 }
 \if{html}{\out{</div>}}
 }

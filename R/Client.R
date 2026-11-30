@@ -66,7 +66,8 @@ Client <- R6::R6Class(
       self$serializer <- XMLSerializer$new(
         element_form_default = self$wsdl$element_form_default,
         attribute_form_default = self$wsdl$attribute_form_default,
-        target_namespace = self$target_namespace
+        target_namespace = self$target_namespace,
+        schema = self$factory$types
       )
       self$transport <- if (is.null(transport)) httr2::req_perform else transport
       self$headers <- list()
@@ -142,19 +143,30 @@ Client <- R6::R6Class(
       } else {
         op$name
       }
-      op_node <- xml2::xml_add_child(body, input_elem)
-      xml2::xml_attr(op_node, "xmlns") <- self$target_namespace
-
       # Reuse parsed type definitions cached on self$factory$types instead of
       # reparsing the WSDL schema on every argument.
       types <- self$factory$types
       op_input_type <- types[[input_elem]]
+
+      op_tns <- if (
+        !is.null(op_input_type$target_namespace) &&
+          length(op_input_type$target_namespace) == 1L &&
+          !is.na(op_input_type$target_namespace) &&
+          nzchar(op_input_type$target_namespace)
+      ) {
+        op_input_type$target_namespace
+      } else {
+        self$target_namespace
+      }
+      op_node <- xml2::xml_add_child(body, input_elem)
+      xml2::xml_attr(op_node, "xmlns") <- op_tns
 
       # For now, we assume args match the expected structure
       for (arg_name in names(args)) {
         if (
           is.list(args[[arg_name]]) &&
             !inherits(args[[arg_name]], "soap_object") &&
+            !soap_is_nil(args[[arg_name]]) &&
             !is.null(types[[arg_name]])
         ) {
           # Attempt coercion to soap_object
@@ -173,6 +185,7 @@ Client <- R6::R6Class(
         # In document/literal, arg_name may correspond to a top-level simpleType
         # or to an element on the operation's input wrapper type.
         type_def <- types[[arg_name]]
+        arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
 
         # If we found a type definition and it's a simple type with values (enum)
         if (
@@ -181,7 +194,7 @@ Client <- R6::R6Class(
             !is.null(type_def$values)
         ) {
           val <- args[[arg_name]]
-          if (!val %in% type_def$values) {
+          if (!soap_is_nil(val) && !(is.atomic(val) && length(val) == 1L && is.na(val)) && !val %in% type_def$values) {
             stop(sprintf(
               "Invalid value '%s' for argument '%s'. Allowed values: %s",
               val,
@@ -189,12 +202,8 @@ Client <- R6::R6Class(
               paste(type_def$values, collapse = ", ")
             ))
           }
-        } else if (
-          !is.null(op_input_type) &&
-            !is.null(op_input_type$elements[[arg_name]])
-        ) {
-          elem_def <- op_input_type$elements[[arg_name]]
-          elem_type_name <- elem_def$type
+        } else if (!is.null(arg_elem_def)) {
+          elem_type_name <- arg_elem_def$type
 
           # Look up the type of the element
           elem_type_def <- types[[elem_type_name]]
@@ -205,7 +214,11 @@ Client <- R6::R6Class(
               !is.null(elem_type_def$values)
           ) {
             val <- args[[arg_name]]
-            if (!val %in% elem_type_def$values) {
+            if (
+              !soap_is_nil(val) &&
+                !(is.atomic(val) && length(val) == 1L && is.na(val)) &&
+                !val %in% elem_type_def$values
+            ) {
               stop(sprintf(
                 "Invalid value '%s' for argument '%s'. Allowed values: %s",
                 val,
@@ -216,7 +229,7 @@ Client <- R6::R6Class(
           }
         }
 
-        self$serializer$serialize(op_node, arg_name, args[[arg_name]])
+        self$serializer$serialize(op_node, arg_name, args[[arg_name]], elem_def = arg_elem_def)
       }
 
       # Make Request

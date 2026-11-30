@@ -21,6 +21,8 @@ Handles serialization of R objects to XML nodes.
 \item{\code{target_namespace}}{The target namespace.}
 
 \item{\code{target_namespace_prefix}}{The prefix for target namespace (default "tns").}
+
+\item{\code{schema}}{Optional schema type definitions list for per-type namespaces and nillable flags.}
 }
 \if{html}{\out{</div>}}
 }
@@ -43,7 +45,8 @@ Initialize the XMLSerializer.
   element_form_default = "unqualified",
   attribute_form_default = "unqualified",
   target_namespace = NULL,
-  target_namespace_prefix = "tns"
+  target_namespace_prefix = "tns",
+  schema = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -57,6 +60,8 @@ Initialize the XMLSerializer.
 \item{\code{target_namespace}}{The target namespace.}
 
 \item{\code{target_namespace_prefix}}{The prefix for target namespace.}
+
+\item{\code{schema}}{Optional schema type definitions list.}
 }
 \if{html}{\out{</div>}}
 }
@@ -67,7 +72,7 @@ Initialize the XMLSerializer.
 \subsection{Method \code{serialize()}}{
 Serialize an R object to an XML node.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{XMLSerializer$serialize(parent, name, value, ns = NULL)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{XMLSerializer$serialize(parent, name, value, ns = NULL, elem_def = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -80,6 +85,8 @@ Serialize an R object to an XML node.
 \item{\code{value}}{The value to serialize.}
 
 \item{\code{ns}}{The namespace to use (optional).}
+
+\item{\code{elem_def}}{Optional element definition metadata from the schema.}
 }
 \if{html}{\out{</div>}}
 }
