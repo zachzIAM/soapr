@@ -1,3 +1,8 @@
+# soapr 1.4.0 (2026-11-30)
+
+### Features
+- add cache_dir = TRUE default path, cache_ttl, and force_refresh (34ac98b)
+
 # soapr 1.3.0 (2026-11-30)
 
 ### Features
