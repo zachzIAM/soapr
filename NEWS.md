@@ -1,3 +1,11 @@
+# soapr 1.2.0 (2026-11-30)
+
+### Features
+- extend WSSecurity with PasswordDigest, Nonce, Created, and Timestamp (07d6e7d)
+
+### Bug Fixes
+- respect ISO-8601 offsets and preserve created timestamp in wsu:Timestamp (c0b3b82)
+
 # soapr 1.1.0 (2026-11-28)
 
 ### Features
