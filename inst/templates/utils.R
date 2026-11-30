@@ -14,7 +14,7 @@ build_xml_node <- function(parent, name, value, ns = NULL, elem_def = NULL) {
     attribute_form_default = "{{{attribute_form_default}}}",
     target_namespace = "{{{target_namespace}}}",
     target_namespace_prefix = "tns",
-    schema = get_schema(),
+    schema = get_schema(), # nolint: object_usage_linter.
     elem_def = elem_def
   )
 }
@@ -128,7 +128,7 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   }
 
   actual_type <- attr(obj, "soap_type")
-  if (!soap_is_subtype(actual_type, expected_type, get_schema())) {
+  if (!soap_is_subtype(actual_type, expected_type, get_schema())) { # nolint: object_usage_linter.
     stop(
       sprintf(
         "Argument '%s' must be of SOAP type '%s', but got '%s'.",
