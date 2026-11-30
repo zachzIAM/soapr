@@ -9,12 +9,15 @@ WS-Security Helper
 WS-Security Helper
 }
 \details{
-Provides methods for generating WS-Security headers.
+Provides methods for generating WS-Security headers including
+\code{UsernameToken} (\code{PasswordText} and \code{PasswordDigest} with
+\code{Nonce} and \code{Created}) and \code{wsu:Timestamp}.
 }
 \section{Methods}{
 \subsection{Public methods}{
 \itemize{
 \item \href{#method-WSSecurity-username_token}{\code{WSSecurity$username_token()}}
+\item \href{#method-WSSecurity-timestamp}{\code{WSSecurity$timestamp()}}
 }
 }
 \if{html}{\out{<hr>}}
@@ -23,7 +26,17 @@ Provides methods for generating WS-Security headers.
 \subsection{Method \code{username_token()}}{
 Generate a WS-Security UsernameToken Header
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSSecurity$username_token(username, password, password_type = "PasswordText")}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{WSSecurity$username_token(
+  username,
+  password,
+  password_type = c("PasswordText", "PasswordDigest"),
+  nonce = NULL,
+  created = NULL,
+  include_nonce = NULL,
+  include_created = NULL,
+  include_timestamp = FALSE,
+  ttl = 300
+)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -33,12 +46,72 @@ Generate a WS-Security UsernameToken Header
 
 \item{\code{password}}{The password.}
 
-\item{\code{password_type}}{The password type (default: PasswordText).}
+\item{\code{password_type}}{The password type: \code{"PasswordText"} (default) or
+\code{"PasswordDigest"}.}
+
+\item{\code{nonce}}{Optional nonce as a \code{raw} vector or single character string
+(UTF-8 encoded). When \code{NULL} (default), 16 cryptographically random
+bytes are generated via \code{openssl::rand_bytes()}.}
+
+\item{\code{created}}{Optional UTC creation timestamp as a \code{POSIXt} or
+ISO-8601 character string. Defaults to the current UTC time formatted as
+\code{\%Y-\%m-\%dT\%H:\%M:\%SZ}.}
+
+\item{\code{include_nonce}}{Logical, whether to include \code{<wsse:Nonce>}.
+Defaults to \code{TRUE} for \code{"PasswordDigest"} and \code{FALSE} for
+\code{"PasswordText"}.}
+
+\item{\code{include_created}}{Logical, whether to include \code{<wsu:Created>}
+inside \code{<wsse:UsernameToken>}. Defaults to \code{TRUE} for
+\code{"PasswordDigest"} and \code{FALSE} for \code{"PasswordText"}.}
+
+\item{\code{include_timestamp}}{Logical, whether to also include a
+\code{<wsu:Timestamp>} element in \code{<wsse:Security>} (default: \code{FALSE}).}
+
+\item{\code{ttl}}{Time-to-live in seconds for \code{<wsu:Timestamp>} when
+\code{include_timestamp = TRUE} (default: \code{300}).}
 }
 \if{html}{\out{</div>}}
 }
 \subsection{Returns}{
-An xml_node representing the Security header.
+An \code{xml_node} representing the \code{<wsse:Security>} header.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-WSSecurity-timestamp"></a>}}
+\if{latex}{\out{\hypertarget{method-WSSecurity-timestamp}{}}}
+\subsection{Method \code{timestamp()}}{
+Generate a WS-Security \code{<wsu:Timestamp>} element
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{WSSecurity$timestamp(
+  ttl = 300,
+  created = NULL,
+  expires = NULL,
+  wrap_security = FALSE
+)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{ttl}}{Time-to-live in seconds added to \code{created} to compute
+\code{<wsu:Expires>} (default: \code{300}). Ignored when \code{expires}
+is provided explicitly.}
+
+\item{\code{created}}{Optional UTC creation timestamp as a \code{POSIXt} or
+ISO-8601 character string. Defaults to current UTC time.}
+
+\item{\code{expires}}{Optional UTC expiration timestamp as a \code{POSIXt} or
+ISO-8601 character string. Defaults to \code{created + ttl}.}
+
+\item{\code{wrap_security}}{Logical, if \code{TRUE}, wrap \code{<wsu:Timestamp>}
+inside a \code{<wsse:Security>} header element (default: \code{FALSE}).}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+An \code{xml_node} representing \code{<wsu:Timestamp>} (or
+\code{<wsse:Security>} when \code{wrap_security = TRUE}).
 }
 }
 }

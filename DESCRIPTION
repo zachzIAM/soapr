@@ -18,7 +18,8 @@ Imports:
     whisker,
     roxygen2,
     purrr,
-    tools
+    tools,
+    openssl
 Suggests:
     testthat (>= 3.0.0),
     knitr,
