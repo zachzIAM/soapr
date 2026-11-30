@@ -127,7 +127,31 @@ test_that("WSDLParser validates arguments and surfaces remote WSDL HTTP/XML erro
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_dir = ""),
-    "cache_dir must be NULL or a non-empty file path string"
+    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, cache_dir = NA),
+    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, cache_dir = 123),
+    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, cache_ttl = 0),
+    "cache_ttl must be a single positive number or Inf"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, cache_ttl = -5),
+    "cache_ttl must be a single positive number or Inf"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, cache_ttl = NA_real_),
+    "cache_ttl must be a single positive number or Inf"
+  )
+  expect_error(
+    WSDLParser$new(wsdl_path, force_refresh = NA),
+    "force_refresh must be TRUE or FALSE"
   )
 
   expect_error(
@@ -194,4 +218,107 @@ test_that("WSDLParser optional disk cache avoids redundant remote fetches and re
   p3 <- WSDLParser$new(wsdl_url, fetcher = counting_fetcher, cache_dir = cache_dir)
   expect_identical(fetch_count, 2L)
   expect_identical(names(p3$get_services()), c("ServiceA", "ServiceB"))
+})
+
+test_that("WSDLParser supports cache_dir = TRUE/FALSE, cache_ttl expiration, and force_refresh", {
+  base_wsdl <- paste(readLines(test_path("testdata/valid_wsdls/MultiService.xml"), warn = FALSE), collapse = "\n")
+  wsdl_v1 <- sub("ServiceA", "ServiceV1", base_wsdl, fixed = TRUE)
+  wsdl_v2 <- sub("ServiceA", "ServiceV2", base_wsdl, fixed = TRUE)
+  wsdl_v3 <- sub("ServiceA", "ServiceV3", base_wsdl, fixed = TRUE)
+  wsdl_url <- "https://corp.example.com/versioned/service?wsdl"
+
+  current_xml <- wsdl_v1
+  fetch_count <- 0L
+  mock_fetcher <- function(req) {
+    fetch_count <<- fetch_count + 1L
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list("Content-Type" = "text/xml; charset=utf-8"),
+      body = charToRaw(enc2utf8(current_xml))
+    )
+  }
+
+  # 1. cache_dir = FALSE disables caching cleanly
+  p_false_1 <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = FALSE)
+  p_false_2 <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = FALSE)
+  expect_null(p_false_1$cache_dir)
+  expect_null(p_false_2$cache_dir)
+  expect_identical(fetch_count, 2L)
+
+  # 2. cache_dir = TRUE resolves to tools::R_user_dir("soapr", which = "cache")
+  old_cache_env <- Sys.getenv("R_USER_CACHE_DIR", unset = NA_character_)
+  tmp_user_root <- tempfile("soapr_user_cache_")
+  on.exit({
+    if (is.na(old_cache_env)) {
+      Sys.unsetenv("R_USER_CACHE_DIR")
+    } else {
+      Sys.setenv(R_USER_CACHE_DIR = old_cache_env)
+    }
+    unlink(tmp_user_root, recursive = TRUE)
+  }, add = TRUE)
+  Sys.setenv(R_USER_CACHE_DIR = tmp_user_root)
+  expected_user_cache <- tools::R_user_dir("soapr", which = "cache")
+
+  fetch_count <- 0L
+  p_true_1 <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = TRUE)
+  expect_identical(p_true_1$cache_dir, expected_user_cache)
+  expect_identical(fetch_count, 1L)
+  expect_length(list.files(expected_user_cache, pattern = "\\.xml$"), 1L)
+
+  p_true_2 <- WSDLParser$new(
+    wsdl_url,
+    fetcher = function(req) stop("cache_dir = TRUE should hit user cache"),
+    cache_dir = TRUE
+  )
+  expect_identical(names(p_true_2$get_services()), c("ServiceV1", "ServiceB"))
+
+  # 3. cache_ttl expiration triggers re-fetch and overwrites cache file
+  cache_dir <- tempfile("soapr_ttl_cache_")
+  on.exit(unlink(cache_dir, recursive = TRUE), add = TRUE)
+  fetch_count <- 0L
+  current_xml <- wsdl_v1
+
+  p_ttl_1 <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = cache_dir, cache_ttl = 60)
+  expect_identical(names(p_ttl_1$get_services()), c("ServiceV1", "ServiceB"))
+  expect_identical(fetch_count, 1L)
+
+  current_xml <- wsdl_v2
+  p_ttl_fresh <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = cache_dir, cache_ttl = 60)
+  expect_identical(names(p_ttl_fresh$get_services()), c("ServiceV1", "ServiceB"))
+  expect_identical(fetch_count, 1L)
+
+  cache_file <- list.files(cache_dir, pattern = "\\.xml$", full.names = TRUE)[[1]]
+  Sys.setFileTime(cache_file, Sys.time() - 120)
+
+  p_ttl_expired <- WSDLParser$new(wsdl_url, fetcher = mock_fetcher, cache_dir = cache_dir, cache_ttl = 60)
+  expect_identical(names(p_ttl_expired$get_services()), c("ServiceV2", "ServiceB"))
+  expect_identical(fetch_count, 2L)
+
+  p_ttl_reused <- WSDLParser$new(
+    wsdl_url,
+    fetcher = function(req) stop("Refreshed cache should be reused before TTL expires"),
+    cache_dir = cache_dir,
+    cache_ttl = 60
+  )
+  expect_identical(names(p_ttl_reused$get_services()), c("ServiceV2", "ServiceB"))
+
+  # 4. force_refresh = TRUE bypasses valid cache and overwrites cached bytes
+  current_xml <- wsdl_v3
+  p_forced <- WSDLParser$new(
+    wsdl_url,
+    fetcher = mock_fetcher,
+    cache_dir = cache_dir,
+    cache_ttl = Inf,
+    force_refresh = TRUE
+  )
+  expect_identical(names(p_forced$get_services()), c("ServiceV3", "ServiceB"))
+  expect_identical(fetch_count, 3L)
+
+  p_after_force <- WSDLParser$new(
+    wsdl_url,
+    fetcher = function(req) stop("Overwritten cache should be served on subsequent parse"),
+    cache_dir = cache_dir
+  )
+  expect_identical(names(p_after_force$get_services()), c("ServiceV3", "ServiceB"))
 })

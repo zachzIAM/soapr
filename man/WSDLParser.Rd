@@ -30,6 +30,10 @@ Parses a WSDL file to extract services, ports, operations, and types.
 
 \item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL/XSD files.}
 
+\item{\code{cache_ttl}}{Maximum cache age in seconds before remote entries are re-fetched.}
+
+\item{\code{force_refresh}}{Logical, whether to bypass existing disk cache entries on this parse.}
+
 \item{\code{element_form_default}}{The elementFormDefault value (qualified/unqualified).}
 
 \item{\code{attribute_form_default}}{The attributeFormDefault value (qualified/unqualified).}
@@ -68,7 +72,9 @@ Initialize the WSDLParser.
   schema_loader = NULL,
   config = NULL,
   fetcher = NULL,
-  cache_dir = NULL
+  cache_dir = NULL,
+  cache_ttl = Inf,
+  force_refresh = FALSE
 )}\if{html}{\out{</div>}}
 }
 
@@ -87,7 +93,14 @@ used when fetching remote WSDLs and external XSD schemas.}
 \code{httr2::req_perform}.}
 
 \item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL and XSD documents
-on disk keyed by URL (default: \code{NULL}, disabled).}
+on disk keyed by URL, \code{TRUE} to use \code{tools::R_user_dir("soapr", which = "cache")},
+or \code{NULL} / \code{FALSE} to disable caching (default: \code{NULL}).}
+
+\item{\code{cache_ttl}}{Maximum cache entry age in seconds before re-fetching (must be positive
+numeric or \code{Inf}; default: \code{Inf}).}
+
+\item{\code{force_refresh}}{Logical; if \code{TRUE}, bypass existing disk cache entries during this
+parse and overwrite them with freshly fetched XML (default: \code{FALSE}).}
 }
 \if{html}{\out{</div>}}
 }

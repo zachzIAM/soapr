@@ -367,4 +367,16 @@ test_that("WSDLParser applies auth config, fetcher, and disk caching across remo
   )
   expect_identical(names(parser2$get_type_definitions()), names(types1))
   expect_length(list.files(cache_dir, pattern = "\\.xml$"), 3L)
+
+  # force_refresh = TRUE refreshes both root WSDL and external imported/included XSDs
+  requests <- list()
+  parser3 <- WSDLParser$new(
+    root_url,
+    fetcher = mock_fetcher,
+    cache_dir = cache_dir,
+    force_refresh = TRUE
+  )
+  expect_length(requests, 3L)
+  expect_identical(vapply(requests, `[[`, character(1), "url"), c(root_url, domain_url, shared_url))
+  expect_identical(names(parser3$get_type_definitions()), names(types1))
 })

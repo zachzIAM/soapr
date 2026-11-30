@@ -30,8 +30,13 @@ Service <- R6::R6Class(
     #'   used when fetching remote WSDLs and external XSD schemas (defaults to \code{config}).
     #' @param wsdl_fetcher Optional transport function taking an \code{httr2_request} used
     #'   when fetching remote WSDLs and external XSD schemas (defaults to \code{transport}).
-    #' @param cache_dir Optional directory path for caching remote WSDL and XSD documents on disk
-    #'   (default: \code{NULL}, disabled).
+    #' @param cache_dir Optional directory path for caching remote WSDL and XSD documents on disk,
+    #'   \code{TRUE} to use \code{tools::R_user_dir("soapr", which = "cache")}, or \code{NULL} /
+    #'   \code{FALSE} to disable caching (default: \code{NULL}).
+    #' @param cache_ttl Maximum cache entry age in seconds before re-fetching remote WSDL/XSD
+    #'   documents (default: \code{Inf}).
+    #' @param force_refresh Logical; if \code{TRUE}, bypass existing disk cache entries and
+    #'   re-fetch remote WSDL/XSD documents (default: \code{FALSE}).
     #' @param schema_loader Optional function taking a URI/path and returning an
     #'   \code{xml_document} or XML string for external schema resolution.
     initialize = function(wsdl_path,
@@ -43,6 +48,8 @@ Service <- R6::R6Class(
                           wsdl_config = config,
                           wsdl_fetcher = NULL,
                           cache_dir = NULL,
+                          cache_ttl = Inf,
+                          force_refresh = FALSE,
                           schema_loader = NULL) {
       effective_wsdl_fetcher <- if (!is.null(wsdl_fetcher)) wsdl_fetcher else transport
       self$wsdl <- WSDLParser$new(
@@ -50,7 +57,9 @@ Service <- R6::R6Class(
         schema_loader = schema_loader,
         config = wsdl_config,
         fetcher = effective_wsdl_fetcher,
-        cache_dir = cache_dir
+        cache_dir = cache_dir,
+        cache_ttl = cache_ttl,
+        force_refresh = force_refresh
       )
 
       services <- self$wsdl$get_services()

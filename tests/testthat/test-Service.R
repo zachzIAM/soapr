@@ -131,4 +131,37 @@ test_that("Service forwards auth config, transport/wsdl_fetcher, and cache_dir t
   expect_identical(svc2$client$Ping(Msg = "again")$Reply, "pong")
   expect_length(seen_soap, 1L)
   expect_identical(seen_soap[[1]]$headers[["X-Soap-Only"]], "soap-val")
+
+  # Service$new() forwards cache_ttl and force_refresh to WSDLParser$new()
+  updated_wsdl <- sub("CalcService", "CalcServiceRefreshed", wsdl_xml, fixed = TRUE)
+  svc3 <- Service$new(
+    wsdl_url,
+    transport = function(req) {
+      if (identical(req$url, wsdl_url)) {
+        return(httr2::response(
+          status_code = 200L,
+          url = req$url,
+          headers = list("Content-Type" = "text/xml; charset=utf-8"),
+          body = charToRaw(enc2utf8(updated_wsdl))
+        ))
+      }
+      unified_transport(req)
+    },
+    cache_dir = cache_dir,
+    cache_ttl = 3600,
+    force_refresh = TRUE
+  )
+  expect_identical(svc3$service_name, "CalcServiceRefreshed")
+  expect_identical(svc3$wsdl$cache_ttl, 3600)
+  expect_true(svc3$wsdl$force_refresh)
+
+  # Subsequent Service load sees refreshed cache without fetching WSDL
+  svc4 <- Service$new(
+    wsdl_url,
+    wsdl_fetcher = function(req) stop("Refreshed WSDL should load from disk cache"),
+    transport = unified_transport,
+    cache_dir = cache_dir,
+    cache_ttl = 3600
+  )
+  expect_identical(svc4$service_name, "CalcServiceRefreshed")
 })

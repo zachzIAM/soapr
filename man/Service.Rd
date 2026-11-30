@@ -54,6 +54,8 @@ Initialize the Service.
   wsdl_config = config,
   wsdl_fetcher = NULL,
   cache_dir = NULL,
+  cache_ttl = Inf,
+  force_refresh = FALSE,
   schema_loader = NULL
 )}\if{html}{\out{</div>}}
 }
@@ -80,8 +82,15 @@ used when fetching remote WSDLs and external XSD schemas (defaults to \code{conf
 \item{\code{wsdl_fetcher}}{Optional transport function taking an \code{httr2_request} used
 when fetching remote WSDLs and external XSD schemas (defaults to \code{transport}).}
 
-\item{\code{cache_dir}}{Optional directory path for caching remote WSDL and XSD documents on disk
-(default: \code{NULL}, disabled).}
+\item{\code{cache_dir}}{Optional directory path for caching remote WSDL and XSD documents on disk,
+\code{TRUE} to use \code{tools::R_user_dir("soapr", which = "cache")}, or \code{NULL} /
+\code{FALSE} to disable caching (default: \code{NULL}).}
+
+\item{\code{cache_ttl}}{Maximum cache entry age in seconds before re-fetching remote WSDL/XSD
+documents (default: \code{Inf}).}
+
+\item{\code{force_refresh}}{Logical; if \code{TRUE}, bypass existing disk cache entries and
+re-fetch remote WSDL/XSD documents (default: \code{FALSE}).}
 
 \item{\code{schema_loader}}{Optional function taking a URI/path and returning an
 \code{xml_document} or XML string for external schema resolution.}

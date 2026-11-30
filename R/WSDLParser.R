@@ -22,6 +22,10 @@ WSDLParser <- R6::R6Class(
     fetcher = NULL,
     #' @field cache_dir Optional directory path for caching fetched remote WSDL/XSD files.
     cache_dir = NULL,
+    #' @field cache_ttl Maximum cache age in seconds before remote entries are re-fetched.
+    cache_ttl = Inf,
+    #' @field force_refresh Logical, whether to bypass existing disk cache entries on this parse.
+    force_refresh = FALSE,
     #' @field element_form_default The elementFormDefault value (qualified/unqualified).
     element_form_default = "unqualified",
     #' @field attribute_form_default The attributeFormDefault value (qualified/unqualified).
@@ -37,12 +41,19 @@ WSDLParser <- R6::R6Class(
     #'   \code{httr2_response} (or an \code{xml_document} / XML string); defaults to
     #'   \code{httr2::req_perform}.
     #' @param cache_dir Optional directory path for caching fetched remote WSDL and XSD documents
-    #'   on disk keyed by URL (default: \code{NULL}, disabled).
+    #'   on disk keyed by URL, \code{TRUE} to use \code{tools::R_user_dir("soapr", which = "cache")},
+    #'   or \code{NULL} / \code{FALSE} to disable caching (default: \code{NULL}).
+    #' @param cache_ttl Maximum cache entry age in seconds before re-fetching (must be positive
+    #'   numeric or \code{Inf}; default: \code{Inf}).
+    #' @param force_refresh Logical; if \code{TRUE}, bypass existing disk cache entries during this
+    #'   parse and overwrite them with freshly fetched XML (default: \code{FALSE}).
     initialize = function(path_or_url,
                           schema_loader = NULL,
                           config = NULL,
                           fetcher = NULL,
-                          cache_dir = NULL) {
+                          cache_dir = NULL,
+                          cache_ttl = Inf,
+                          force_refresh = FALSE) {
       if (!is.null(schema_loader) && !is.function(schema_loader)) {
         stop("schema_loader must be NULL or a function", call. = FALSE)
       }
@@ -53,10 +64,28 @@ WSDLParser <- R6::R6Class(
         stop("fetcher must be NULL or a function", call. = FALSE)
       }
       if (!is.null(cache_dir)) {
-        if (!is.character(cache_dir) || length(cache_dir) != 1L || is.na(cache_dir) || !nzchar(trimws(cache_dir))) {
-          stop("cache_dir must be NULL or a non-empty file path string", call. = FALSE)
+        if (is.logical(cache_dir) && length(cache_dir) == 1L && !is.na(cache_dir)) {
+          cache_dir <- if (isTRUE(cache_dir)) {
+            tools::R_user_dir("soapr", which = "cache")
+          } else {
+            NULL
+          }
+        } else if (
+          is.character(cache_dir) &&
+            length(cache_dir) == 1L &&
+            !is.na(cache_dir) &&
+            nzchar(trimws(cache_dir))
+        ) {
+          cache_dir <- trimws(cache_dir)
+        } else {
+          stop("cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string", call. = FALSE)
         }
-        cache_dir <- trimws(cache_dir)
+      }
+      if (!is.numeric(cache_ttl) || length(cache_ttl) != 1L || is.na(cache_ttl) || cache_ttl <= 0) {
+        stop("cache_ttl must be a single positive number or Inf", call. = FALSE)
+      }
+      if (!is.logical(force_refresh) || length(force_refresh) != 1L || is.na(force_refresh)) {
+        stop("force_refresh must be TRUE or FALSE", call. = FALSE)
       }
 
       if (private$is_remote_url(path_or_url)) {
@@ -68,6 +97,8 @@ WSDLParser <- R6::R6Class(
       self$config <- config
       self$fetcher <- fetcher
       self$cache_dir <- cache_dir
+      self$cache_ttl <- cache_ttl
+      self$force_refresh <- force_refresh
       self$doc <- private$fetch_wsdl_doc(path_or_url)
       self$ns <- self$extend_namespace(xml2::xml_ns(self$doc))
       self$get_target_namespace()
@@ -879,8 +910,15 @@ WSDLParser <- R6::R6Class(
     },
 
     read_cached_doc = function(cache_file) {
-      if (is.null(cache_file) || !file.exists(cache_file)) {
+      if (is.null(cache_file) || isTRUE(self$force_refresh) || !file.exists(cache_file)) {
         return(NULL)
+      }
+      if (is.finite(self$cache_ttl)) {
+        mtime <- file.info(cache_file)$mtime
+        age_sec <- as.numeric(difftime(Sys.time(), mtime, units = "secs"))
+        if (is.na(mtime) || is.na(age_sec) || age_sec > self$cache_ttl) {
+          return(NULL)
+        }
       }
       tryCatch(
         xml2::read_xml(cache_file),
