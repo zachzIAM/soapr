@@ -6,3 +6,5 @@
 ^\.lintr$
 ^AGENTS\.md$
 ^\.agents$
+^_pkgdown\.yml$
+^docs$

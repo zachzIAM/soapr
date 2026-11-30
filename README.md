@@ -5,9 +5,7 @@
 # soapr
 
 <!-- badges: start -->
-[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 [![R-CMD-check](https://github.com/zachzIAM/soapr/actions/workflows/check.yaml/badge.svg)](https://github.com/zachzIAM/soapr/actions/workflows/check.yaml)
-[![lint](https://github.com/zachzIAM/soapr/actions/workflows/lint.yaml/badge.svg)](https://github.com/zachzIAM/soapr/actions/workflows/lint.yaml)
 [![GitHub release](https://img.shields.io/github/v/release/zachzIAM/soapr)](https://github.com/zachzIAM/soapr/releases)
 [![pkgdown](https://img.shields.io/badge/docs-pkgdown-blue.svg)](https://zachziam.github.io/soapr/)
 <!-- badges: end -->

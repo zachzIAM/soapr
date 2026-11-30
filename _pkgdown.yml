@@ -1,0 +1,32 @@
+url: https://zachziam.github.io/soapr/
+
+template:
+  bootstrap: 5
+
+home:
+  title: soapr • SOAP API Client & Package Generator for R
+  description: >
+    Generate type-safe R packages from WSDL definitions or call SOAP 1.1/1.2
+    web services dynamically over httr2.
+
+reference:
+  - title: Static Package Generator
+    desc: Generate standalone R packages with typed constructors and operation wrappers from a WSDL.
+    contents:
+      - Generator
+
+  - title: Dynamic SOAP Client
+    desc: Connect to SOAP 1.1/1.2 endpoints dynamically at runtime without generating a package.
+    contents:
+      - Service
+      - Client
+      - Factory
+
+  - title: WSDL, XML & Security Helpers
+    desc: Parse WSDLs/XSDs, serialize/deserialize SOAP XML payloads, and generate WS-Security headers.
+    contents:
+      - WSDLParser
+      - XMLSerializer
+      - WSSecurity
+      - soap_nil
+      - print.soap_object
