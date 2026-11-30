@@ -145,15 +145,27 @@ client$CreateOrder(Order = order)
 
 ### Authentication (WS-Security)
 
-Attach a `UsernameToken` SOAP header to either a dynamic client or a generated static client:
+Attach a `UsernameToken` (`PasswordText` or OASIS `PasswordDigest` with `Nonce`, `Created`, and optional `wsu:Timestamp`) SOAP header to either a dynamic client or a generated static client:
 
 ```r
-sec_header <- WSSecurity$new()$username_token(
+wsse <- WSSecurity$new()
+
+# Plaintext UsernameToken
+sec_header <- wsse$username_token(
   username = "myuser",
   password = "mypassword",
   password_type = "PasswordText"
 )
-client$add_header(sec_header)
+
+# Digest UsernameToken with Nonce, Created, and wsu:Timestamp (TTL = 300s)
+digest_header <- wsse$username_token(
+  username = "myuser",
+  password = "mypassword",
+  password_type = "PasswordDigest",
+  include_timestamp = TRUE,
+  ttl = 300
+)
+client$add_header(digest_header)
 ```
 
 ### Authenticated WSDL / XSD Fetching & Disk Caching
