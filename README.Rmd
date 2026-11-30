@@ -170,7 +170,7 @@ client$add_header(digest_header)
 
 ### Authenticated WSDL / XSD Fetching & Disk Caching
 
-Remote WSDLs and imported `<xsd:import>` / `<xsd:include>` schemas behind auth headers, corporate proxies, or custom TLS settings accept `httr2` `config`, `fetcher`/`transport`, and optional disk caching (`cache_dir`, off by default):
+Remote WSDLs and imported `<xsd:import>` / `<xsd:include>` schemas behind auth headers, corporate proxies, or custom TLS settings accept `httr2` `config`, `fetcher`/`transport`, and optional disk caching (`cache_dir`, `cache_ttl`, `force_refresh`; off by default):
 
 ```r
 wsdl <- WSDLParser$new(
@@ -180,14 +180,16 @@ wsdl <- WSDLParser$new(
       httr2::req_auth_basic("myuser", "mypassword") |>
       httr2::req_proxy("http://proxy.corp", port = 8080L)
   },
-  cache_dir = tools::R_user_dir("soapr", "cache")
+  cache_dir = TRUE,
+  cache_ttl = 3600
 )
 
 # Or pass directly through Service$new()
 svc <- Service$new(
   "https://corp.example.com/service?wsdl",
   config = list(headers = list(Authorization = "Bearer token")),
-  cache_dir = tempdir()
+  cache_dir = TRUE,
+  force_refresh = FALSE
 )
 ```
 
