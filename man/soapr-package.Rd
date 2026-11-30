@@ -11,6 +11,7 @@ A robust SOAP client generator for R. Generates static R packages from WSDL file
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://zachziam.github.io/soapr/}
   \item \url{https://github.com/zachzIAM/soapr}
   \item Report bugs at \url{https://github.com/zachzIAM/soapr/issues}
 }
