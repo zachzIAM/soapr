@@ -1,3 +1,8 @@
+# soapr 1.7.0 (2026-12-01)
+
+### Features
+- add list_namespaces() helper to Service, Factory, and TypeFactory (#75) (747c1f0)
+
 # soapr 1.6.0 (2026-12-01)
 
 ### Features
