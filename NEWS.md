@@ -1,3 +1,8 @@
+# soapr 1.5.1 (2026-12-01)
+
+### Bug Fixes
+- index new exports in _pkgdown.yml and remove tag trigger from pkgdown.yaml (#70) (8b65ec5)
+
 # soapr 1.5.0 (2026-12-01)
 
 ### Features
