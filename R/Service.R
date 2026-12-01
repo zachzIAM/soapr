@@ -190,3 +190,30 @@ Service <- R6::R6Class(
     }
   )
 )
+
+#' Create a Dynamic SOAP Client
+#'
+#' Convenience wrapper around \code{\link{Service}$new()} that parses a WSDL
+#' file or URL and initializes the dynamic SOAP client and type factory.
+#'
+#' @param wsdl Path or URL to the WSDL file.
+#' @param service Name of the service to select (optional; defaults to first
+#'   available service).
+#' @param port Name of the port to select (optional; defaults to first
+#'   available port).
+#' @param ... Additional arguments forwarded to \code{\link{Service}$new()}
+#'   (such as \code{verbose}, \code{config}, \code{transport},
+#'   \code{wsdl_config}, \code{wsdl_fetcher}, \code{cache_dir},
+#'   \code{cache_ttl}, \code{force_refresh}, or \code{schema_loader}).
+#' @return A \code{\link{Service}} instance exposing \code{$client},
+#'   \code{$factory}, \code{$list_services()}, \code{$list_ports()},
+#'   \code{$describe_operation()}, and \code{$describe_type()}.
+#' @export
+soap_client <- function(wsdl, service = NULL, port = NULL, ...) {
+  Service$new(
+    wsdl_path = wsdl,
+    service_name = service,
+    port_name = port,
+    ...
+  )
+}

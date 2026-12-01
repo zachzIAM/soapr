@@ -17,8 +17,8 @@ knitr::opts_chunk$set(
 `soapr` is a WSDL-driven SOAP client and R package generator built on `httr2` and `xml2`.
 It supports two workflows from the same WSDL definition:
 
-1. **Dynamic Runtime Client (`Service$new()`):** Inspect a WSDL, build typed input objects, and invoke SOAP 1.1/1.2 operations immediately.
-2. **Static Package Generator (`Generator$new()`):** Generate a standalone, documented R package (`httr2`, `xml2`, `R6`, `bit64` only) with typed constructors and operation wrappers.
+1. **Dynamic Runtime Client (`soap_client()` / `Service$new()`):** Inspect a WSDL, build typed input objects, and invoke SOAP 1.1/1.2 operations immediately.
+2. **Static Package Generator (`soap_generate()` / `Generator$new()`):** Generate a standalone, documented R package (`httr2`, `xml2`, `R6`, `bit64` only) with typed constructors and operation wrappers.
 
 Every executable example in this guide runs completely offline using an inline multi-port WSDL fixture and a mocked `httr2` transport.
 
@@ -195,15 +195,15 @@ mock_transport <- function(req) {
 }
 ```
 
-## 1. Dynamic Runtime Client (`Service$new()`)
+## 1. Dynamic Runtime Client (`soap_client()`)
 
-Use `Service$new()` when you want to explore a WSDL and invoke operations directly from a file path or remote URL.
-(Note: `Client$new()` is the lower-level constructor taking a parsed `WSDLParser` instance, port definition, and `Factory`.)
+Use `soap_client()` (a concise wrapper around `Service$new()`) when you want to explore a WSDL and invoke operations directly from a file path or remote URL.
+(Note: `Service$new()` and `Client$new()` remain exported for direct R6 control.)
 
 ### Interactive Discovery & Schema Inspection
 
 ```{r dynamic-inspect}
-svc <- Service$new(wsdl_path, transport = mock_transport)
+svc <- soap_client(wsdl_path, transport = mock_transport)
 
 print(svc)
 svc$list_services()
@@ -248,17 +248,16 @@ rawToChar(res$Receipt)
 
 Notice how `xsi:type="tns:CardPayment"` in the response deserializes directly into a `CardPayment` `soap_object` (with `attr(res$Payment, "soap_type") == "CardPayment"`), `<Note xsi:nil="true"/>` becomes `NA_character_`, and `<Receipt>T0s=</Receipt>` (`xsd:base64Binary`) decodes automatically to a `raw` vector.
 
-## 2. Static Package Generator (`Generator$new()`)
+## 2. Static Package Generator (`soap_generate()`)
 
-For recurring integrations, `Generator` emits a self-contained R package with minimal runtime dependencies (`httr2`, `xml2`, `R6`, `bit64`).
+For recurring integrations, `soap_generate()` (wrapping `WSDLParser$new()` and `Generator$new()$generate_package()`) emits a self-contained R package with minimal runtime dependencies (`httr2`, `xml2`, `R6`, `bit64`).
 
 ```{r static-generator}
 pkg_root <- file.path(work_dir, "generated")
 dir.create(pkg_root)
 
-wsdl <- WSDLParser$new(wsdl_path)
-gen <- Generator$new(wsdl)
-gen$generate_package(
+soap_generate(
+  wsdl = wsdl_path,
   path = pkg_root,
   package_name = "orderclient",
   author = "Jane Doe",
@@ -431,13 +430,11 @@ svc <- Service$new(
 
 ### WS-Security (`PasswordText`, `PasswordDigest`, `Nonce`, & `wsu:Timestamp`)
 
-`WSSecurity` supports plaintext `UsernameToken` headers, OASIS `PasswordDigest` headers (`Base64(SHA1(raw_nonce + created + password))`), and standalone or bundled `<wsu:Timestamp>` expiration elements:
+`wsse_username_token()` and `wsse_timestamp()` (stateless wrappers around `WSSecurity`) support plaintext `UsernameToken` headers, OASIS `PasswordDigest` headers (`Base64(SHA1(raw_nonce + created + password))`), and standalone or bundled `<wsu:Timestamp>` expiration elements:
 
 ```{r wsse}
-wsse <- WSSecurity$new()
-
 # PasswordDigest + Nonce + Created + wsu:Timestamp (TTL = 300s)
-sec_header <- wsse$username_token(
+sec_header <- wsse_username_token(
   username = "svc_user",
   password = "secret",
   password_type = "PasswordDigest",
@@ -456,7 +453,7 @@ invisible(svc$client$SubmitOrder(
 ))
 
 # Standalone wsu:Timestamp element
-ts_only <- wsse$timestamp(ttl = 120)
+ts_only <- wsse_timestamp(ttl = 120)
 xml2::xml_name(ts_only)
 ```
 

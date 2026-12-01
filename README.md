@@ -14,12 +14,12 @@
 
 ## Features
 
-- **Static Client Generation (`Generator`)**: Generates standalone R packages (`httr2`, `xml2`, `R6`, `bit64` only) with `Client` and `TypeFactory` R6 classes, Roxygen documentation, `NAMESPACE`, and `LICENSE`.
-- **Dynamic Runtime Client (`Service` / `Client`)**: Connects to services directly from a WSDL path or URL for ad-hoc exploration and scripting.
+- **Static Client Generation (`soap_generate()` / `Generator`)**: Generates standalone R packages (`httr2`, `xml2`, `R6`, `bit64` only) with `Client` and `TypeFactory` R6 classes, Roxygen documentation, `NAMESPACE`, and `LICENSE`.
+- **Dynamic Runtime Client (`soap_client()` / `Service`)**: Connects to services directly from a WSDL path or URL for ad-hoc exploration and scripting.
 - **Comprehensive WSDL & XSD Support (`WSDLParser`)**: Parses multi-schema `<wsdl:types>`, resolves local and remote `<xsd:import>` / `<xsd:include>` chains with cycle protection, and supports recursive `<xsd:complexContent>` inheritance, `<xsd:simpleContent>`, `<xsd:sequence>` / `<xsd:choice>` / `<xsd:all>` compositors, and inline anonymous nested types.
 - **SOAP 1.1 & SOAP 1.2 Protocol Parity**: Automatically selects SOAP 1.1 (`http://schemas.xmlsoap.org/soap/envelope/`, `text/xml; charset=utf-8`, `SOAPAction`) or SOAP 1.2 (`http://www.w3.org/2003/05/soap-envelope`, `application/soap+xml; charset=utf-8; action="..."`) per port binding and parses SOAP 1.1 / 1.2 faults uniformly across dynamic and static clients.
 - **Type Safety & XSD Conversion**: Typed constructors, `match.arg()` validation for enums, `xsd:date` (`Date`), UTC `xsd:dateTime` (`POSIXct` with timezone offset normalization), `xsd:long` (`bit64::integer64`), `xsd:boolean`, and namespace-compliant `elementFormDefault` / `attributeFormDefault` serialization.
-- **WS-Security & Mockable `httr2` Transports**: Built-in `WSSecurity` `UsernameToken` headers, `config` request modifiers (timeouts, retries, TLS, auth), and injectable `httr2` transport hooks for offline unit testing.
+- **WS-Security & Mockable `httr2` Transports**: Built-in `wsse_username_token()` / `wsse_timestamp()` helpers (`WSSecurity`), `config` request modifiers (timeouts, retries, TLS, auth), and injectable `httr2` transport hooks for offline unit testing.
 - **Lean Dependency Footprint**: Base-R and minimal XML/HTTP dependencies (`soapr` avoids data-frame/tabular tidyverse packages; generated packages require only `httr2`, `xml2`, `R6`, and `bit64`).
 
 ## Installation
@@ -37,16 +37,14 @@ devtools::install_github("zachzIAM/soapr", build_vignettes = TRUE)
 
 ### 1. Static Client Package (Recommended)
 
-Generate a dedicated, standalone R package for your SOAP service with custom package metadata:
+Generate a dedicated, standalone R package for your SOAP service with `soap_generate()`:
 
 ```r
 library(soapr)
 
 wsdl_url <- "http://www.dneonline.com/calculator.asmx?WSDL"
-wsdl <- WSDLParser$new(wsdl_url)
-
-gen <- Generator$new(wsdl)
-gen$generate_package(
+soap_generate(
+  wsdl = wsdl_url,
   path = ".",
   package_name = "calculator",
   author = "Package Maintainer",
@@ -54,6 +52,8 @@ gen$generate_package(
   license_holder = "Example Org"
 )
 ```
+
+(Or use `WSDLParser$new()` + `Generator$new(wsdl)$generate_package(...)` directly if you want to inspect the parsed WSDL before generating.)
 
 Install or load the generated package and call operations directly:
 
@@ -69,21 +69,21 @@ result$AddResult
 
 ### 2. Dynamic Runtime Client
 
-Use `Service$new()` when you want to inspect and call a service without generating a package on disk:
+Use `soap_client()` (which wraps `Service$new()`) when you want to inspect and call a service without generating a package on disk:
 
 ```r
 library(soapr)
 
-svc <- Service$new("service.wsdl")
+svc <- soap_client("service.wsdl")
 
-# Create a typed input object from the schema
+# Create a typed input object from the schema (or pass a plain nested list)
 req <- svc$factory$create("OrderRequest", Id = bit64::as.integer64("9007199254740993"))
 
 # Invoke an operation
 res <- svc$client$SubmitOrder(Payload = req)
 ```
 
-For lower-level control, `Client$new(wsdl, port_def = ..., factory = ..., transport = ...)` accepts a pre-parsed `WSDLParser`, selected port definition, and custom transport function.
+For lower-level control, `Service$new()` and `Client$new(wsdl, port_def = ..., factory = ..., transport = ...)` remain exported for direct R6 usage.
 
 ## Protocol, Schema & Type Features
 
@@ -132,20 +132,18 @@ client$CreateOrder(Order = order)
 
 ### Authentication (WS-Security)
 
-Attach a `UsernameToken` (`PasswordText` or OASIS `PasswordDigest` with `Nonce`, `Created`, and optional `wsu:Timestamp`) SOAP header to either a dynamic client or a generated static client:
+Attach a `UsernameToken` (`PasswordText` or OASIS `PasswordDigest` with `Nonce`, `Created`, and optional `wsu:Timestamp`) SOAP header to either a dynamic client or a generated static client using `wsse_username_token()` and `wsse_timestamp()` (or `WSSecurity$new()`):
 
 ```r
-wsse <- WSSecurity$new()
-
 # Plaintext UsernameToken
-sec_header <- wsse$username_token(
+sec_header <- wsse_username_token(
   username = "myuser",
   password = "mypassword",
   password_type = "PasswordText"
 )
 
 # Digest UsernameToken with Nonce, Created, and wsu:Timestamp (TTL = 300s)
-digest_header <- wsse$username_token(
+digest_header <- wsse_username_token(
   username = "myuser",
   password = "mypassword",
   password_type = "PasswordDigest",
@@ -171,8 +169,8 @@ wsdl <- WSDLParser$new(
   cache_ttl = 3600
 )
 
-# Or pass directly through Service$new()
-svc <- Service$new(
+# Or pass directly through soap_client()
+svc <- soap_client(
   "https://corp.example.com/service?wsdl",
   config = list(headers = list(Authorization = "Bearer token")),
   cache_dir = TRUE,

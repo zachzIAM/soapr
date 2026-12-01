@@ -289,3 +289,29 @@ test_that("WSSecurity validates invalid inputs", {
   )
   expect_error(wsse$timestamp(wrap_security = NA), "wrap_security")
 })
+
+test_that("wsse_username_token() and wsse_timestamp() provide stateless functional wrappers", {
+  nonce_raw <- openssl::base64_decode("juVKtZ22NkCZfPadWjVAs2UAAAAAAA==")
+  created_str <- "2016-03-24T06:16:28.732Z"
+
+  sec <- wsse_username_token(
+    username = "user1",
+    password = "1234",
+    password_type = "PasswordDigest",
+    nonce = nonce_raw,
+    created = created_str,
+    include_timestamp = TRUE,
+    ttl = 300
+  )
+  expect_identical(xml_name(sec), "wsse:Security")
+  ns <- xml_ns(sec)
+  expect_identical(xml_text(xml_find_first(sec, ".//wsse:Password", ns)), "oXq1ma7BR1vYdHBW01Hn1Aa1ppQ=")
+  expect_identical(xml_text(xml_find_first(sec, ".//wsu:Timestamp/wsu:Created", ns)), created_str)
+
+  ts <- wsse_timestamp(ttl = 120, created = as.POSIXct("2026-01-15 12:30:00", tz = "UTC"))
+  expect_identical(xml_name(ts), "wsu:Timestamp")
+  expect_identical(xml_text(xml_find_first(ts, "./*[local-name()='Expires']")), "2026-01-15T12:32:00Z")
+
+  wrapped <- wsse_timestamp(ttl = 60, created = "2026-01-15T12:30:00Z", wrap_security = TRUE)
+  expect_identical(xml_name(wrapped), "wsse:Security")
+})

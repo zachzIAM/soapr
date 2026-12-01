@@ -484,7 +484,11 @@ test_that("R/utils.R and inst/templates/runtime.R canonical runtime functions st
   pkg_ns <- asNamespace("soapr")
 
   fn_names <- ls(runtime_env)
-  ns_soap_fns <- ls(pkg_ns, pattern = "^(soap_|is_xml_missing$)")
+  # Public soapr entrypoints (soap_client, soap_generate) are not static-client runtime helpers.
+  ns_soap_fns <- setdiff(
+    ls(pkg_ns, pattern = "^(soap_|is_xml_missing$)"),
+    c("soap_client", "soap_generate")
+  )
   expect_gt(length(fn_names), 10L)
   expect_setequal(fn_names, ns_soap_fns)
 

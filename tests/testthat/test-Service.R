@@ -165,3 +165,31 @@ test_that("Service forwards auth config, transport/wsdl_fetcher, and cache_dir t
   )
   expect_identical(svc4$service_name, "CalcServiceRefreshed")
 })
+
+test_that("soap_client() wraps Service$new() with service/port selection and transport", {
+  wsdl_path <- test_path("testdata/valid_wsdls/MultiService.xml")
+  svc <- soap_client(
+    wsdl_path,
+    service = "ServiceB",
+    port = "PortB",
+    transport = function(req) {
+      resp_xml <- paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><OpBResponse xmlns="http://example.com/multi">',
+        "<Result>ok</Result></OpBResponse></soap:Body></soap:Envelope>"
+      )
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list("Content-Type" = "text/xml; charset=utf-8"),
+        body = charToRaw(resp_xml)
+      )
+    }
+  )
+
+  expect_s3_class(svc, "Service")
+  expect_identical(svc$service_name, "ServiceB")
+  expect_identical(svc$port_name, "PortB")
+  res <- svc$client$OpB()
+  expect_s3_class(res, "xml_document")
+})
