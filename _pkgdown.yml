@@ -9,6 +9,12 @@ home:
     Generate type-safe R packages from WSDL definitions or call SOAP 1.1/1.2
     web services dynamically over httr2.
 
+articles:
+  - title: Get Started
+    navbar: ~
+    contents:
+      - getting-started
+
 reference:
   - title: Static Package Generator
     desc: Generate standalone R packages with typed constructors and operation wrappers from a WSDL.
