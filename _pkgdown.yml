@@ -19,11 +19,13 @@ reference:
   - title: Static Package Generator
     desc: Generate standalone R packages with typed constructors and operation wrappers from a WSDL.
     contents:
+      - soap_generate
       - Generator
 
   - title: Dynamic SOAP Client
     desc: Connect to SOAP 1.1/1.2 endpoints dynamically at runtime without generating a package.
     contents:
+      - soap_client
       - Service
       - Client
       - Factory
@@ -34,5 +36,7 @@ reference:
       - WSDLParser
       - XMLSerializer
       - WSSecurity
+      - wsse_username_token
+      - wsse_timestamp
       - soap_nil
       - print.soap_object
