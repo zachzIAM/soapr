@@ -74,6 +74,43 @@ Generator <- R6::R6Class(
     #' Generate package documentation.
     #' @param path The package directory path.
     write_documentation = function(path) {
+      desc_path <- file.path(path, "DESCRIPTION")
+      pkg_name <- if (file.exists(desc_path)) {
+        tryCatch(
+          {
+            dcf <- read.dcf(desc_path, fields = "Package")
+            if (nrow(dcf) > 0L) {
+              val <- unname(dcf[1L, "Package"])
+              if (!is.na(val) && nzchar(trimws(val))) trimws(val) else NULL
+            } else {
+              NULL
+            }
+          },
+          error = function(e) NULL
+        )
+      } else {
+        NULL
+      }
+      was_loaded <- !is.null(pkg_name) && isNamespaceLoaded(pkg_name)
+
+      on.exit(
+        {
+          if (!was_loaded && !is.null(pkg_name) && nzchar(pkg_name)) {
+            search_name <- paste0("package:", pkg_name)
+            if (search_name %in% search()) {
+              tryCatch(
+                detach(search_name, character.only = TRUE, unload = TRUE),
+                error = function(e) NULL
+              )
+            }
+            if (isNamespaceLoaded(pkg_name)) {
+              tryCatch(unloadNamespace(pkg_name), error = function(e) NULL)
+            }
+          }
+        },
+        add = TRUE
+      )
+
       roxygen2::roxygenize(path, roclets = c("rd", "namespace", "collate"))
     },
 
