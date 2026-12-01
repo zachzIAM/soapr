@@ -1,3 +1,8 @@
+# soapr 1.6.0 (2026-12-01)
+
+### Features
+- add namespace-qualified QName schema registry, output_element matching, and multi-namespace docs (#73) (f1f1650)
+
 # soapr 1.5.1 (2026-12-01)
 
 ### Bug Fixes
