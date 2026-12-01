@@ -390,7 +390,7 @@ Generator <- R6::R6Class(
                 ) {
                   # It is an Enum
                   vals_str <- paste(
-                    sprintf('"%s"', type_def$values),
+                    sprintf('"%s"', private$escape_r_string(type_def$values)),
                     collapse = ", "
                   )
                   choices_vec <- sprintf("c(%s)", vals_str)
@@ -556,7 +556,7 @@ Generator <- R6::R6Class(
               arg_name <- "value"
 
               vals_str <- paste(
-                sprintf('"%s"', .x$values),
+                sprintf('"%s"', private$escape_r_string(.x$values)),
                 collapse = ", "
               )
               choices_vec <- sprintf("c(%s)", vals_str)
@@ -689,10 +689,8 @@ Generator <- R6::R6Class(
           args = args_info$args,
           args_init = args_info$args_init,
           param_docs_str = args_info$param_docs_str,
-          validation_code = args_info$validation_code,
           arg_assignments = args_info$arg_assignments,
-          arg_validations = args_info$arg_validations,
-          tns = tns
+          arg_validations = args_info$arg_validations
         )
       })
 
@@ -738,7 +736,7 @@ Generator <- R6::R6Class(
           ) {
             is_enum <- TRUE
             vals_str <- paste(
-              sprintf('"%s"', type_def$values),
+              sprintf('"%s"', private$escape_r_string(type_def$values)),
               collapse = ", "
             )
             choices_vec <- sprintf("c(%s)", vals_str)

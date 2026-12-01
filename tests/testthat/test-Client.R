@@ -521,3 +521,84 @@ test_that("Client coerces plain-list arguments via arg_elem_def$type and rejects
     "All arguments to 'CreateOrder' must be named\\. Valid arguments: Payload, DryRun"
   )
 })
+
+test_that("Client enum validation handles NULL optional values and multi-element vectors safely", {
+  wsdl_xml <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:tns="http://example.org/enumguard" ',
+    'xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'targetNamespace="http://example.org/enumguard">',
+    "<wsdl:types>",
+    '<xsd:schema targetNamespace="http://example.org/enumguard" elementFormDefault="qualified">',
+    '<xsd:simpleType name="PriorityEnum">',
+    '<xsd:restriction base="xsd:string">',
+    '<xsd:enumeration value="LOW"/>',
+    '<xsd:enumeration value="HIGH"/>',
+    "</xsd:restriction>",
+    "</xsd:simpleType>",
+    '<xsd:element name="CheckEnum">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Priority" type="tns:PriorityEnum" minOccurs="0"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    '<xsd:element name="CheckEnumResponse">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Ok" type="xsd:boolean"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    "</xsd:schema>",
+    "</wsdl:types>",
+    '<wsdl:message name="CheckEnumIn"><part name="parameters" element="tns:CheckEnum"/></wsdl:message>',
+    '<wsdl:message name="CheckEnumOut"><part name="parameters" element="tns:CheckEnumResponse"/></wsdl:message>',
+    '<wsdl:portType name="EnumGuardPortType">',
+    '<wsdl:operation name="CheckEnum">',
+    '<wsdl:input message="tns:CheckEnumIn"/>',
+    '<wsdl:output message="tns:CheckEnumOut"/>',
+    "</wsdl:operation>",
+    "</wsdl:portType>",
+    '<wsdl:binding name="EnumGuardBinding" type="tns:EnumGuardPortType">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<wsdl:operation name="CheckEnum">',
+    '<soap:operation soapAction="http://example.org/enumguard/CheckEnum" style="document"/>',
+    '<wsdl:input><soap:body use="literal"/></wsdl:input>',
+    '<wsdl:output><soap:body use="literal"/></wsdl:output>',
+    "</wsdl:operation>",
+    "</wsdl:binding>",
+    '<wsdl:service name="EnumGuardService">',
+    '<wsdl:port name="EnumGuardPort" binding="tns:EnumGuardBinding">',
+    '<soap:address location="http://example.org/enumguard"/>',
+    "</wsdl:port>",
+    "</wsdl:service>",
+    "</wsdl:definitions>"
+  )
+  wsdl_file <- tempfile(fileext = ".wsdl")
+  writeLines(wsdl_xml, wsdl_file)
+  on.exit(unlink(wsdl_file), add = TRUE)
+
+  svc <- soap_client(
+    wsdl_file,
+    transport = function(req) {
+      resp_xml <- paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><CheckEnumResponse xmlns="http://example.org/enumguard">',
+        "<Ok>true</Ok></CheckEnumResponse></soap:Body></soap:Envelope>"
+      )
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        body = charToRaw(resp_xml)
+      )
+    }
+  )
+
+  expect_true(svc$client$CheckEnum(Priority = NULL)$Ok)
+  expect_true(svc$client$CheckEnum(Priority = character(0))$Ok)
+  expect_true(svc$client$CheckEnum(Priority = list("LOW", "HIGH"))$Ok)
+  expect_error(
+    svc$client$CheckEnum(Priority = c("LOW", "BAD")),
+    "Invalid value 'BAD' for argument 'Priority'"
+  )
+})

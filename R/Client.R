@@ -201,7 +201,12 @@ Client <- R6::R6Class(
 
         # Validate enums against cached schema type definitions.
         # Prefer the operation input element's declared type, falling back to a top-level type matching arg_name.
-        enum_type_def <- if (!is.null(arg_elem_def$type)) {
+        enum_type_def <- if (
+          !is.null(arg_elem_def$type) &&
+            length(arg_elem_def$type) == 1L &&
+            !is.na(arg_elem_def$type) &&
+            nzchar(arg_elem_def$type)
+        ) {
           types[[arg_elem_def$type]]
         } else {
           types[[arg_name]]
@@ -214,16 +219,24 @@ Client <- R6::R6Class(
         ) {
           val <- args[[arg_name]]
           if (
-            !soap_is_nil(val) &&
-              !(is.atomic(val) && length(val) == 1L && is.na(val)) &&
-              !val %in% enum_type_def$values
+            !is.null(val) &&
+              length(val) > 0L &&
+              !soap_is_nil(val) &&
+              !(is.atomic(val) && length(val) == 1L && is.na(val))
           ) {
-            stop(sprintf(
-              "Invalid value '%s' for argument '%s'. Allowed values: %s",
-              val,
-              arg_name,
-              paste(enum_type_def$values, collapse = ", ")
-            ))
+            val_chr <- as.character(unlist(val, use.names = FALSE))
+            bad_vals <- val_chr[!is.na(val_chr) & !val_chr %in% enum_type_def$values]
+            if (length(bad_vals) > 0L) {
+              stop(
+                sprintf(
+                  "Invalid value '%s' for argument '%s'. Allowed values: %s",
+                  paste(bad_vals, collapse = ", "),
+                  arg_name,
+                  paste(enum_type_def$values, collapse = ", ")
+                ),
+                call. = FALSE
+              )
+            }
           }
         }
 
