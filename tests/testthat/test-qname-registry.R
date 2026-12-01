@@ -624,26 +624,27 @@ test_that("Dynamic and static clients handle colliding namespaces, disambiguatio
   expect_equal(dyn_ship_res, stat_ship_res)
 
   # 5. Generated package with disambiguated colliding constructors passes R CMD check
-  skip_if_not_installed("rcmdcheck")
-  pkg_check_dir <- file.path(tmp_dir, "gen", "OrdersCollisionPkg")
-  check_out <- tempfile("soapr_qname_rcmdcheck_")
-  dir.create(check_out, recursive = TRUE)
-  on.exit(unlink(check_out, recursive = TRUE), add = TRUE)
-  old_r_tests <- Sys.getenv("R_TESTS", unset = NA_character_)
-  if (!is.na(old_r_tests)) {
-    Sys.unsetenv("R_TESTS")
-    on.exit(Sys.setenv(R_TESTS = old_r_tests), add = TRUE)
+  if (identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("rcmdcheck", quietly = TRUE)) {
+    pkg_check_dir <- file.path(tmp_dir, "gen", "OrdersCollisionPkg")
+    check_out <- tempfile("soapr_qname_rcmdcheck_")
+    dir.create(check_out, recursive = TRUE)
+    on.exit(unlink(check_out, recursive = TRUE), add = TRUE)
+    old_r_tests <- Sys.getenv("R_TESTS", unset = NA_character_)
+    if (!is.na(old_r_tests)) {
+      Sys.unsetenv("R_TESTS")
+      on.exit(Sys.setenv(R_TESTS = old_r_tests), add = TRUE)
+    }
+    chk <- rcmdcheck::rcmdcheck(
+      path = pkg_check_dir,
+      args = c("--no-manual"),
+      check_dir = check_out,
+      quiet = TRUE,
+      error_on = "never"
+    )
+    expect_length(chk$errors, 0L)
+    expect_length(chk$warnings, 0L)
+    expect_length(chk$notes, 0L)
   }
-  chk <- rcmdcheck::rcmdcheck(
-    path = pkg_check_dir,
-    args = c("--no-manual"),
-    check_dir = check_out,
-    quiet = TRUE,
-    error_on = "never"
-  )
-  expect_length(chk$errors, 0L)
-  expect_length(chk$warnings, 0L)
-  expect_length(chk$notes, 0L)
 })
 
 test_that("list_namespaces() handles single-namespace, unbound, and empty schemas cleanly", {

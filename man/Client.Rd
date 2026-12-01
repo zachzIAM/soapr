@@ -15,11 +15,49 @@ using the operation's declared \code{output_element} QName (falling back to
 body-child matching when absent).
 }
 \examples{
-\dontrun{
-svc <- soap_client("orders.wsdl")
-bill_hdr <- svc$factory$create("Header", ns = "urn:billing", InvoiceId = "INV-1")
-res <- svc$client$SubmitOrder(Billing = bill_hdr)
+tmp <- tempfile(fileext = ".wsdl")
+writeLines(c(
+  '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+  '             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+  '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+  '             xmlns:tns="urn:orders" targetNamespace="urn:orders">',
+  '  <types><xsd:schema targetNamespace="urn:orders">',
+  '    <xsd:element name="Ping"><xsd:complexType><xsd:sequence>',
+  '      <xsd:element name="Msg" type="xsd:string"/>',
+  '    </xsd:sequence></xsd:complexType></xsd:element>',
+  '    <xsd:element name="PingResponse"><xsd:complexType><xsd:sequence>',
+  '      <xsd:element name="Reply" type="xsd:string"/>',
+  '    </xsd:sequence></xsd:complexType></xsd:element>',
+  '  </xsd:schema></types>',
+  '  <message name="In"><part name="parameters" element="tns:Ping"/></message>',
+  '  <message name="Out"><part name="parameters" element="tns:PingResponse"/></message>',
+  '  <portType name="PT"><operation name="Ping">',
+  '    <input message="tns:In"/><output message="tns:Out"/>',
+  '  </operation></portType>',
+  '  <binding name="B" type="tns:PT">',
+  '    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+  '    <operation name="Ping"><soap:operation soapAction="urn:Ping"/></operation>',
+  '  </binding>',
+  '  <service name="S"><port name="P" binding="tns:B">',
+  '    <soap:address location="https://example.com/soap"/>',
+  '  </port></service>',
+  '</definitions>'
+), tmp)
+mock_tx <- function(req) {
+  httr2::response(
+    status_code = 200L,
+    url = req$url,
+    headers = list("Content-Type" = "text/xml; charset=utf-8"),
+    body = charToRaw(paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      '<soap:Body><PingResponse xmlns="urn:orders">',
+      '<Reply>pong</Reply></PingResponse></soap:Body></soap:Envelope>'
+    ))
+  )
 }
+svc <- soap_client(tmp, transport = mock_tx)
+svc$client$Ping(Msg = "hello")$Reply
+unlink(tmp)
 
 }
 \section{Public fields}{

@@ -3,10 +3,12 @@ Package: soapr
 Title: SOAP API Client Generator
 Version: 1.7.0
 Authors@R: person("Zahari", "Zankov", email = "zach.zankov@gmail.com", role = c("aut", "cre", "cph"))
-Description: A robust SOAP client generator for R. Generates static R packages from WSDL files, supporting WS-Security, custom transports, and type-safe deserialization.
+Description: Parses Web Services Description Language (WSDL) and XML Schema
+    definitions to inspect operations, run a dynamic Simple Object Access
+    Protocol (SOAP) client, or generate standalone typed R packages with Web
+    Services Security (WS-Security) and customizable 'httr2' transports.
 License: MIT + file LICENSE
 Encoding: UTF-8
-LazyData: true
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
 VignetteBuilder: knitr
@@ -26,8 +28,6 @@ Suggests:
     knitr,
     rmarkdown,
     pkgload,
-    lintr,
-    styler,
     rcmdcheck
 Config/testthat/edition: 3
 URL: https://zachziam.github.io/soapr/, https://github.com/zachzIAM/soapr
