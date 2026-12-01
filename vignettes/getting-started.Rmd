@@ -14,129 +14,515 @@ knitr::opts_chunk$set(
 )
 ```
 
-`soapr` makes it easy to consume SOAP web services in R. This guide will walk you through the two main ways to use the package: generating a static client (recommended) and using the dynamic client.
+`soapr` is a WSDL-driven SOAP client and R package generator built on `httr2` and `xml2`.
+It supports two workflows from the same WSDL definition:
 
-## 1. Static Client Generator
+1. **Dynamic Runtime Client (`Service$new()`):** Inspect a WSDL, build typed input objects, and invoke SOAP 1.1/1.2 operations immediately.
+2. **Static Package Generator (`Generator$new()`):** Generate a standalone, documented R package (`httr2`, `xml2`, `R6`, `bit64` only) with typed constructors and operation wrappers.
 
-The most robust way to use `soapr` is to generate a dedicated R package for your SOAP service. This approach provides:
+Every executable example in this guide runs completely offline using an inline multi-port WSDL fixture and a mocked `httr2` transport.
 
-*   **Auto-completion**: All operations and types are available as R functions and objects.
-*   **Documentation**: Help pages are generated for all operations.
-*   **Portability**: You can share the generated package with others.
+## Setup: Sample Multi-Port WSDL & Offline Mock Transport
 
-### Generating a Package
-
-```r
+```{r setup-fixture}
 library(soapr)
 
-# Define the WSDL URL
-wsdl_url <- "http://www.dneonline.com/calculator.asmx?WSDL"
+work_dir <- tempfile("soapr_vignette_")
+dir.create(work_dir, recursive = TRUE)
 
-# Parse the WSDL
-wsdl <- WSDLParser$new(wsdl_url)
+order_wsdl <- '<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+             xmlns:tns="http://example.com/orders"
+             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+             targetNamespace="http://example.com/orders">
+  <types>
+    <xsd:schema targetNamespace="http://example.com/orders"
+                elementFormDefault="qualified"
+                attributeFormDefault="unqualified">
+      <xsd:simpleType name="Priority">
+        <xsd:restriction base="xsd:string">
+          <xsd:enumeration value="STANDARD"/>
+          <xsd:enumeration value="EXPRESS"/>
+        </xsd:restriction>
+      </xsd:simpleType>
 
-# Initialize the Generator
-gen <- Generator$new(wsdl)
+      <xsd:complexType name="MoneyAmount">
+        <xsd:simpleContent>
+          <xsd:extension base="xsd:decimal">
+            <xsd:attribute name="currency" type="xsd:string" use="required"/>
+          </xsd:extension>
+        </xsd:simpleContent>
+      </xsd:complexType>
 
-# Generate the package in the current directory
-# The package name will be 'calculator'
-gen$generate_package(".", "calculator")
-```
+      <xsd:complexType name="PaymentMethod">
+        <xsd:sequence>
+          <xsd:element name="AccountId" type="xsd:string"/>
+        </xsd:sequence>
+      </xsd:complexType>
 
-### Using the Generated Package
+      <xsd:complexType name="CardPayment">
+        <xsd:complexContent>
+          <xsd:extension base="tns:PaymentMethod">
+            <xsd:sequence>
+              <xsd:element name="Last4" type="xsd:string"/>
+              <xsd:element name="Brand" type="xsd:string"/>
+            </xsd:sequence>
+          </xsd:extension>
+        </xsd:complexContent>
+      </xsd:complexType>
 
-Once generated, you can install the package using `devtools::install("calculator")`.
+      <xsd:element name="SubmitOrder">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="OrderDate" type="xsd:date"/>
+            <xsd:element name="SubmittedAt" type="xsd:dateTime"/>
+            <xsd:element name="Amount" type="tns:MoneyAmount"/>
+            <xsd:element name="Priority" type="tns:Priority"/>
+            <xsd:element name="Note" type="xsd:string" minOccurs="1" nillable="true"/>
+            <xsd:element name="Payment" type="tns:PaymentMethod" nillable="true"/>
+            <xsd:element name="Attachment" type="xsd:base64Binary" minOccurs="0" nillable="true"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
 
-```r
-library(calculator)
+      <xsd:element name="SubmitOrderResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="OrderId" type="xsd:string"/>
+            <xsd:element name="SettledAmount" type="tns:MoneyAmount"/>
+            <xsd:element name="Note" type="xsd:string" nillable="true"/>
+            <xsd:element name="Payment" type="tns:PaymentMethod" nillable="true"/>
+            <xsd:element name="Receipt" type="xsd:base64Binary" nillable="true"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
 
-# Initialize the client
-client <- new_client()
+  <message name="SubmitOrderInput"><part name="parameters" element="tns:SubmitOrder"/></message>
+  <message name="SubmitOrderOutput"><part name="parameters" element="tns:SubmitOrderResponse"/></message>
 
-# Call an operation
-# Arguments are named parameters
-result <- client$Add(intA = 10, intB = 20)
+  <portType name="OrderPortType">
+    <operation name="SubmitOrder">
+      <input message="tns:SubmitOrderInput"/>
+      <output message="tns:SubmitOrderOutput"/>
+    </operation>
+  </portType>
 
-# The result is a list
-print(result$AddResult)
-```
+  <binding name="OrderSoap11Binding" type="tns:OrderPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="SubmitOrder">
+      <soap:operation soapAction="http://example.com/orders/SubmitOrder"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
 
-### Complex Types (Type Factory)
+  <binding name="OrderSoap12Binding" type="tns:OrderPortType">
+    <soap12:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="SubmitOrder">
+      <soap12:operation soapAction="http://example.com/orders/SubmitOrder"/>
+      <input><soap12:body use="literal"/></input>
+      <output><soap12:body use="literal"/></output>
+    </operation>
+  </binding>
 
-For operations that require complex objects, use the **Type Factory**. This ensures your objects have the correct structure and attributes.
+  <service name="OrderService">
+    <port name="OrderSoap11" binding="tns:OrderSoap11Binding">
+      <soap:address location="https://api.example.com/orders/soap11"/>
+    </port>
+    <port name="OrderSoap12" binding="tns:OrderSoap12Binding">
+      <soap12:address location="https://api.example.com/orders/soap12"/>
+    </port>
+  </service>
 
-```r
-# Create a complex object using the factory
-# client$types$TypeName(...)
-col <- client$types$Column(
-  Name = "ISIN", 
-  Owner = "SYSTEM"
-)
+  <service name="OrderAuditService">
+    <port name="AuditSoap11" binding="tns:OrderSoap11Binding">
+      <soap:address location="https://api.example.com/audit/soap11"/>
+    </port>
+  </service>
+</definitions>'
 
-# Pass it to an operation
-client$GetPositionsReport(Column = col)
-```
+wsdl_path <- file.path(work_dir, "order_service.wsdl")
+writeLines(order_wsdl, wsdl_path)
 
-### Enumerations
-
-Arguments that are enumerated types are automatically validated and provide autocomplete support.
-
-```r
-# 'ReportName' must be one of the allowed values
-client$GetReportColumnName(ReportName = "Positions")
-```
-
-## 2. Dynamic Client
-
-If you don't want to generate a package, you can use the `Client` class directly. This is useful for quick testing or when the WSDL changes frequently.
-
-```r
-library(soapr)
-
-# Initialize the client directly from WSDL
-client <- Client$new("http://www.dneonline.com/calculator.asmx?WSDL")
-
-# Call operations as methods on the client object
-result <- client$Add(intA = 10, intB = 20)
-
-print(result$AddResult)
-```
-
-## 3. Advanced Features
-
-### WS-Security
-
-Many enterprise SOAP services require WS-Security. `soapr` provides a helper for UsernameToken authentication.
-
-```r
-# Create the header
-wsse_header <- WSSecurity$new()$username_token(
-  username = "myuser",
-  password = "mypassword",
-  password_type = "PasswordText" # or "PasswordDigest"
-)
-
-# Add to client
-client$add_header(wsse_header)
-```
-
-### Custom Transports (Mocking)
-
-You can intercept requests for testing or debugging by providing a custom transport function that receives an `httr2_request` and returns an `httr2_response`.
-
-```r
 mock_transport <- function(req) {
-  # Inspect the request XML body
-  print(req$body$data)
-  
-  # Return a mocked response
+  ct <- req$headers[["Content-Type"]]
+  is_soap12 <- !is.null(ct) && grepl("soap\\+xml", ct)
+  env_ns <- if (is_soap12) {
+    "http://www.w3.org/2003/05/soap-envelope"
+  } else {
+    "http://schemas.xmlsoap.org/soap/envelope/"
+  }
+  resp_ct <- if (is_soap12) {
+    "application/soap+xml; charset=utf-8"
+  } else {
+    "text/xml; charset=utf-8"
+  }
+
+  resp_xml <- sprintf(
+    paste0(
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<soap:Envelope xmlns:soap="%s"',
+      ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+      ' xmlns:tns="http://example.com/orders">',
+      "<soap:Body>",
+      '<SubmitOrderResponse xmlns="http://example.com/orders">',
+      "<OrderId>ORD-2026-001</OrderId>",
+      '<SettledAmount currency="EUR">149.95</SettledAmount>',
+      '<Note xsi:nil="true"/>',
+      '<Payment xsi:type="tns:CardPayment">',
+      "<AccountId>acct-99</AccountId>",
+      "<Last4>4242</Last4>",
+      "<Brand>VISA</Brand>",
+      "</Payment>",
+      "<Receipt>T0s=</Receipt>",
+      "</SubmitOrderResponse>",
+      "</soap:Body>",
+      "</soap:Envelope>"
+    ),
+    env_ns
+  )
+
   httr2::response(
     status_code = 200L,
     url = req$url,
-    headers = list("Content-Type" = "text/xml"),
-    body = charToRaw("<soap:Envelope>...</soap:Envelope>")
+    headers = list("Content-Type" = resp_ct),
+    body = charToRaw(enc2utf8(resp_xml))
+  )
+}
+```
+
+## 1. Dynamic Runtime Client (`Service$new()`)
+
+Use `Service$new()` when you want to explore a WSDL and invoke operations directly from a file path or remote URL.
+(Note: `Client$new()` is the lower-level constructor taking a parsed `WSDLParser` instance, port definition, and `Factory`.)
+
+### Interactive Discovery & Schema Inspection
+
+```{r dynamic-inspect}
+svc <- Service$new(wsdl_path, transport = mock_transport)
+
+print(svc)
+svc$list_services()
+svc$list_ports()
+
+svc$describe_operation("SubmitOrder")
+svc$describe_type("MoneyAmount")
+```
+
+### Building Typed Inputs, Polymorphism, `soap_nil()`, & Calling Operations
+
+`svc$factory$create()` constructs typed `soap_object` inputs, including `<xsd:simpleContent>` values with attributes and concrete derived subtypes (`CardPayment` extending `PaymentMethod`, which automatically emits `xsi:type`).
+Use `soap_nil()` to emit explicit `xsi:nil="true"` elements, `Date`/`POSIXct` values for `xsd:date`/`xsd:dateTime`, and `raw` vectors for `xsd:base64Binary`.
+
+```{r dynamic-call}
+amount <- svc$factory$create("MoneyAmount", value = 149.95, currency = "EUR")
+card <- svc$factory$create(
+  "CardPayment",
+  AccountId = "acct-99",
+  Last4 = "4242",
+  Brand = "VISA"
+)
+
+res <- svc$client$SubmitOrder(
+  OrderDate = as.Date("2026-06-01"),
+  SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),
+  Amount = amount,
+  Priority = "EXPRESS",
+  Note = soap_nil(),
+  Payment = card,
+  Attachment = charToRaw("invoice-pdf")
+)
+
+res$OrderId
+res$SettledAmount
+res$Note
+attr(res$Payment, "soap_type")
+res$Payment
+res$Payment$Brand
+rawToChar(res$Receipt)
+```
+
+Notice how `xsi:type="tns:CardPayment"` in the response deserializes directly into a `CardPayment` `soap_object` (with `attr(res$Payment, "soap_type") == "CardPayment"`), `<Note xsi:nil="true"/>` becomes `NA_character_`, and `<Receipt>T0s=</Receipt>` (`xsd:base64Binary`) decodes automatically to a `raw` vector.
+
+## 2. Static Package Generator (`Generator$new()`)
+
+For recurring integrations, `Generator` emits a self-contained R package with minimal runtime dependencies (`httr2`, `xml2`, `R6`, `bit64`).
+
+```{r static-generator}
+pkg_root <- file.path(work_dir, "generated")
+dir.create(pkg_root)
+
+wsdl <- WSDLParser$new(wsdl_path)
+gen <- Generator$new(wsdl)
+gen$generate_package(
+  path = pkg_root,
+  package_name = "orderclient",
+  author = "Jane Doe",
+  email = "jane.doe@example.com",
+  license_holder = "Example Corp"
+)
+
+# No stale temporary namespace is left loaded after package generation
+isNamespaceLoaded("orderclient")
+```
+
+Install the generated package into a library (or via `devtools::install()`), target a specific service/port (including SOAP 1.2), and use `client$types`:
+
+```r
+library(orderclient)
+
+client12 <- orderclient::new_client(
+  service = "OrderService",
+  port = "OrderSoap12"
+)
+```
+
+Running that exact generated-package flow against our offline mock transport:
+
+```{r static-use}
+lib_dir <- file.path(work_dir, "lib")
+dir.create(lib_dir)
+
+old_r_tests <- Sys.getenv("R_TESTS", unset = NA_character_)
+if (!is.na(old_r_tests)) {
+  Sys.unsetenv("R_TESTS")
+}
+
+utils::install.packages(
+  file.path(pkg_root, "orderclient"),
+  lib = lib_dir,
+  repos = NULL,
+  type = "source",
+  quiet = TRUE
+)
+
+if (!is.na(old_r_tests)) {
+  Sys.setenv(R_TESTS = old_r_tests)
+}
+
+old_libs <- .libPaths()
+.libPaths(c(lib_dir, old_libs))
+
+client12 <- getExportedValue("orderclient", "new_client")(
+  service = "OrderService",
+  port = "OrderSoap12",
+  transport = mock_transport
+)
+
+static_amount <- client12$types$MoneyAmount(value = 149.95, currency = "EUR")
+static_card <- client12$types$CardPayment(
+  AccountId = "acct-99",
+  Last4 = "4242",
+  Brand = "VISA"
+)
+
+static_res <- client12$SubmitOrder(
+  OrderDate = as.Date("2026-06-01"),
+  SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),
+  Amount = static_amount,
+  Priority = "STANDARD",
+  Note = getExportedValue("orderclient", "soap_nil")(),
+  Payment = static_card
+)
+
+static_res$OrderId
+```
+
+```{r cleanup-static-ns, include = FALSE}
+if (isNamespaceLoaded("orderclient")) {
+  unloadNamespace("orderclient")
+}
+.libPaths(old_libs)
+```
+
+## 3. Enterprise HTTP Configuration, WSDL Caching & WS-Security
+
+### HTTP `httr2` `config` Hook (Auth, Timeouts, Proxies, Retries)
+
+Both `Service$new()` and generated `new_client()` accept `config` as either a declarative list (`headers`, `timeout`, `options`, `proxy`, `retry`) or a `function(req)` transforming the underlying `httr2_request`:
+
+```{r http-config}
+svc_cfg <- Service$new(
+  wsdl_path,
+  config = function(req) {
+    req |>
+      httr2::req_headers("X-API-Key" = "demo-key") |>
+      httr2::req_timeout(15) |>
+      httr2::req_retry(max_tries = 2L)
+  },
+  transport = mock_transport
+)
+
+invisible(svc_cfg$client$SubmitOrder(
+  OrderDate = as.Date("2026-06-01"),
+  SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),
+  Amount = svc_cfg$factory$create("MoneyAmount", value = 10, currency = "USD"),
+  Priority = "STANDARD",
+  Note = soap_nil(),
+  Payment = soap_nil()
+))
+
+svc_cfg$client$last_request$headers[["X-API-Key"]]
+```
+
+### Authenticated WSDL Fetching & Disk Caching
+
+Remote WSDLs and imported `<xsd:import>` / `<xsd:include>` schemas support `config`, custom `fetcher` callbacks, and opt-in URL-keyed disk caching (`cache_dir`, `cache_ttl`, `force_refresh`).
+For convenience, `cache_dir = TRUE` caches under `tools::R_user_dir("soapr", which = "cache")`.
+
+```{r wsdl-cache}
+cache_path <- file.path(work_dir, "wsdl_cache")
+remote_url <- "https://corp.example.com/orders?wsdl"
+cache_state <- new.env(parent = emptyenv())
+cache_state$fetches <- 0L
+
+wsdl_fetcher <- function(req) {
+  cache_state$fetches <- cache_state$fetches + 1L
+  httr2::response(
+    status_code = 200L,
+    url = req$url,
+    headers = list("Content-Type" = "text/xml; charset=utf-8"),
+    body = charToRaw(enc2utf8(order_wsdl))
   )
 }
 
-client <- new_client(transport = mock_transport)
+# First load fetches over HTTP and caches on disk
+p1 <- WSDLParser$new(
+  remote_url,
+  config = list(headers = list("X-WSDL-Token" = "tok-1"), timeout = 10),
+  fetcher = wsdl_fetcher,
+  cache_dir = cache_path,
+  cache_ttl = 3600
+)
+
+# Second load hits the disk cache (0 HTTP requests)
+p2 <- WSDLParser$new(
+  remote_url,
+  fetcher = wsdl_fetcher,
+  cache_dir = cache_path,
+  cache_ttl = 3600
+)
+
+# force_refresh = TRUE bypasses existing cache entries and updates disk
+p3 <- WSDLParser$new(
+  remote_url,
+  fetcher = wsdl_fetcher,
+  cache_dir = cache_path,
+  force_refresh = TRUE
+)
+
+c(total_fetches = cache_state$fetches, cached_files = length(list.files(cache_path)))
+```
+
+For live enterprise endpoints you can pass `cache_dir = TRUE` directly through `Service$new()`:
+
+```r
+svc <- Service$new(
+  "https://corp.example.com/orders?wsdl",
+  config = function(req) httr2::req_auth_basic(req, "user", "pass"),
+  cache_dir = TRUE,
+  cache_ttl = 3600
+)
+```
+
+### WS-Security (`PasswordText`, `PasswordDigest`, `Nonce`, & `wsu:Timestamp`)
+
+`WSSecurity` supports plaintext `UsernameToken` headers, OASIS `PasswordDigest` headers (`Base64(SHA1(raw_nonce + created + password))`), and standalone or bundled `<wsu:Timestamp>` expiration elements:
+
+```{r wsse}
+wsse <- WSSecurity$new()
+
+# PasswordDigest + Nonce + Created + wsu:Timestamp (TTL = 300s)
+sec_header <- wsse$username_token(
+  username = "svc_user",
+  password = "secret",
+  password_type = "PasswordDigest",
+  include_timestamp = TRUE,
+  ttl = 300
+)
+
+svc$client$add_header(sec_header)
+invisible(svc$client$SubmitOrder(
+  OrderDate = as.Date("2026-06-01"),
+  SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),
+  Amount = amount,
+  Priority = "EXPRESS",
+  Note = soap_nil(),
+  Payment = card
+))
+
+# Standalone wsu:Timestamp element
+ts_only <- wsse$timestamp(ttl = 120)
+xml2::xml_name(ts_only)
+```
+
+## 4. Debugging & Structured SOAP Faults
+
+### Inspecting `last_request` and `last_response`
+
+Every call records `last_request` and `last_response` on `client` (or `svc$client`) for rapid debugging:
+
+```{r history}
+req_info <- svc$client$last_request
+resp_info <- svc$client$last_response
+
+req_info$url
+req_info$soap_version
+httr2::resp_status(resp_info$response)
+xml2::xml_name(resp_info$xml)
+```
+
+### Catching Structured `soap_fault` Errors
+
+SOAP 1.1 and SOAP 1.2 faults raise typed `"soap_fault"` R conditions carrying `code`, `subcode`, `reason`, `detail`, and `soap_version`:
+
+```{r soap-fault}
+fault_transport <- function(req) {
+  fault_xml <- paste0(
+    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">',
+    "<env:Body><env:Fault>",
+    "<env:Code><env:Value>env:Sender</env:Value>",
+    "<env:Subcode><env:Value>tns:InvalidOrder</env:Value></env:Subcode>",
+    "</env:Code>",
+    '<env:Reason><env:Text xml:lang="en">Missing customer reference</env:Text></env:Reason>',
+    "<env:Detail><Field>OrderId</Field></env:Detail>",
+    "</env:Fault></env:Body></env:Envelope>"
+  )
+  httr2::response(
+    status_code = 500L,
+    url = req$url,
+    headers = list("Content-Type" = "application/soap+xml; charset=utf-8"),
+    body = charToRaw(fault_xml)
+  )
+}
+
+fault_svc <- Service$new(wsdl_path, port_name = "OrderSoap12", transport = fault_transport)
+
+fault_err <- tryCatch(
+  fault_svc$client$SubmitOrder(
+    OrderDate = as.Date("2026-06-01"),
+    SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),
+    Amount = amount,
+    Priority = "STANDARD",
+    Note = soap_nil(),
+    Payment = soap_nil()
+  ),
+  soap_fault = function(err) err
+)
+
+list(
+  soap_version = fault_err$soap_version,
+  code = fault_err$code,
+  subcode = fault_err$subcode,
+  reason = fault_err$reason,
+  detail = fault_err$detail
+)
+```
+
+```{r cleanup-work, include = FALSE}
+unlink(work_dir, recursive = TRUE)
 ```
