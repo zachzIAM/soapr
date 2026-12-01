@@ -35,7 +35,7 @@ Client <- R6::R6Class(
     #' @param config Request modifier function or \code{httr2} configuration list.
     #' @param transport Transport function taking an \code{httr2_request} (default: \code{httr2::req_perform}).
     initialize = function(url = NULL, service = NULL, port = NULL, config = NULL, transport = httr2::req_perform) {
-      services_meta <- {{{services_meta}}}
+      services_meta <- .soapr_services_meta
 
       # Select Service
       if (is.null(service)) {

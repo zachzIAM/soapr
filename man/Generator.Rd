@@ -28,6 +28,7 @@ Generates a static R package from a WSDL.
 \item \href{#method-Generator-write_readme}{\code{Generator$write_readme()}}
 \item \href{#method-Generator-write_utils}{\code{Generator$write_utils()}}
 \item \href{#method-Generator-write_types}{\code{Generator$write_types()}}
+\item \href{#method-Generator-write_sysdata}{\code{Generator$write_sysdata()}}
 \item \href{#method-Generator-write_schema}{\code{Generator$write_schema()}}
 \item \href{#method-Generator-write_client}{\code{Generator$write_client()}}
 \item \href{#method-Generator-write_detached_documentation}{\code{Generator$write_detached_documentation()}}
@@ -170,6 +171,24 @@ Write the utils.R file.
 Write the types.R file.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Generator$write_types(path)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{path}}{The package directory path.}
+}
+\if{html}{\out{</div>}}
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Generator-write_sysdata"></a>}}
+\if{latex}{\out{\hypertarget{method-Generator-write_sysdata}{}}}
+\subsection{Method \code{write_sysdata()}}{
+Write internal package data (\code{R/sysdata.rda}) containing parsed
+schema and service metadata.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Generator$write_sysdata(path)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{

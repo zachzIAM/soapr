@@ -25,6 +25,7 @@ test_that("generated static package passes R CMD check cleanly", {
 
   pkg_path <- file.path(work_dir, pkg_name)
   expect_true(dir.exists(pkg_path))
+  expect_true(file.exists(file.path(pkg_path, "R", "sysdata.rda")))
   expect_true(file.exists(file.path(pkg_path, "LICENSE")))
   expect_true(any(grepl("^License: MIT \\+ file LICENSE$", readLines(file.path(pkg_path, "DESCRIPTION")))))
 

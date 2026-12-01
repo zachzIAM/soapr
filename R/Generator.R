@@ -54,6 +54,9 @@ Generator <- R6::R6Class(
       # Create R/types.R (constructors)
       self$write_types(pkg_path)
 
+      # Create R/sysdata.rda (internal schema and service metadata)
+      self$write_sysdata(pkg_path)
+
       # Create R/schema.R (type definitions for deserialization)
       self$write_schema(pkg_path)
 
@@ -181,17 +184,36 @@ Generator <- R6::R6Class(
     },
 
     #' @description
+    #' Write internal package data (\code{R/sysdata.rda}) containing parsed
+    #' schema and service metadata.
+    #' @param path The package directory path.
+    write_sysdata = function(path) {
+      r_dir <- file.path(path, "R")
+      if (!dir.exists(r_dir)) {
+        dir.create(r_dir, recursive = TRUE)
+      }
+      sysdata_env <- new.env(parent = emptyenv())
+      sysdata_env$.soapr_schema <- self$wsdl$get_type_definitions()
+      sysdata_env$.soapr_services_meta <- self$wsdl$get_services()
+      save(
+        list = c(".soapr_schema", ".soapr_services_meta"),
+        envir = sysdata_env,
+        file = file.path(r_dir, "sysdata.rda"),
+        compress = "gzip",
+        version = 2L
+      )
+      invisible(file.path(r_dir, "sysdata.rda"))
+    },
+
+    #' @description
     #' Write the schema.R file.
     #' @param path The package directory path.
     write_schema = function(path) {
-      view <- list(
-        types_code = paste(
-          trimws(utils::capture.output(dput(self$wsdl$get_type_definitions()))),
-          collapse = "\n"
-        )
-      )
+      if (!file.exists(file.path(path, "R", "sysdata.rda"))) {
+        self$write_sysdata(path)
+      }
       template <- private$read_template("schema.mustache")
-      content <- whisker::whisker.render(template, view)
+      content <- whisker::whisker.render(template, list())
       writeLines(content, file.path(path, "R", "schema.R"))
     },
 
@@ -199,6 +221,9 @@ Generator <- R6::R6Class(
     #' Write the client.R file.
     #' @param path The package directory path.
     write_client = function(path) {
+      if (!file.exists(file.path(path, "R", "sysdata.rda"))) {
+        self$write_sysdata(path)
+      }
       view <- private$get_client_view_model()
       template <- private$read_template("client.mustache")
       content <- whisker::whisker.render(template, view)
