@@ -335,6 +335,7 @@ static_res$OrderId
 if (isNamespaceLoaded("orderclient")) {
   unloadNamespace("orderclient")
 }
+registerS3method("print", "soap_object", get("print.soap_object", envir = asNamespace("soapr")))
 .libPaths(old_libs)
 ```
 

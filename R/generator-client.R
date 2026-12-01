@@ -28,14 +28,17 @@ gen_collect_all_operations <- function(wsdl) {
 
 gen_process_operation_args <- function(op_name, op_def, types) {
   type_name <- gen_resolve_input_element(op_def, op_name)
-  op_type <- types[[type_name]]
+  op_key <- soap_first_nonempty(op_def$input_element_qname, type_name)
+  op_type <- soap_lookup_op_element_type(types, op_key, fallback_name = type_name)
 
   if (!is.null(op_type) && op_type$kind == "complex") {
     validations <- c()
 
     process_arg <- function(elem_name, elem_def) {
-      type_name <- elem_def$type
-      type_def <- types[[type_name]]
+      type_key <- soap_first_nonempty(elem_def$type_qname, elem_def$type)
+      type_cand <- soap_resolve_candidate(type_key, schema = types, domain = "types_first")
+      type_def <- if (!is.null(type_cand)) type_cand$def else NULL
+      expected_type_key <- if (!is.null(type_cand)) type_cand$key else type_key
 
       is_enum <- FALSE
       is_complex <- FALSE
@@ -110,7 +113,7 @@ gen_process_operation_args <- function(op_name, op_def, types) {
           sprintf(
             'check_soap_type(%s, "%s", "%s")',
             r_elem,
-            gen_escape_r_string(type_name),
+            gen_escape_r_string(expected_type_key),
             gen_escape_r_string(elem_name)
           )
         )

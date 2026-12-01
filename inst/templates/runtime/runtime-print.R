@@ -9,7 +9,12 @@ soap_format_operation_args <- function(op_name, op_def, schema) {
   } else {
     op_name
   }
-  op_type <- if (!is.null(schema)) schema[[input_elem]] else NULL
+  op_key <- soap_first_nonempty(op_def$input_element_qname, input_elem)
+  op_type <- soap_lookup_op_element_type(schema, op_key, fallback_name = input_elem)
+  reg <- soap_as_registry(schema)
+  cands <- soap_collect_candidates(reg)
+  loc_counts <- if (length(cands) > 0L) table(vapply(cands, `[[`, character(1), "local")) else table(character(0))
+
   if (!is.null(op_type) && identical(op_type$kind, "complex")) {
     elems <- op_type$elements
     if (is.null(elems) || length(elems) == 0L) {
@@ -24,7 +29,17 @@ soap_format_operation_args <- function(op_name, op_def, schema) {
           !is.na(elem$type) &&
           nzchar(elem$type)
       ) {
-        elem$type
+        if (
+          soap_is_nonempty_scalar(elem$type_qname) &&
+            soap_is_nonempty_scalar(elem$type_ns) &&
+            !identical(elem$type_ns, soap_xsd_ns_uri()) &&
+            elem$type %in% names(loc_counts) &&
+            loc_counts[[elem$type]] > 1L
+        ) {
+          elem$type_qname
+        } else {
+          elem$type
+        }
       } else {
         "any"
       }
@@ -130,7 +145,12 @@ soap_describe_operation <- function(op_name, op_def, schema) {
     cat(sprintf("  Input:      %s\n", op_def$input_message))
   }
   if (!is.null(op_def$output_message) && length(op_def$output_message) == 1L && !is.na(op_def$output_message)) {
-    cat(sprintf("  Output:     %s\n", op_def$output_message))
+    out_elem <- soap_first_nonempty(op_def$output_element_qname, op_def$output_element)
+    if (soap_is_nonempty_scalar(out_elem)) {
+      cat(sprintf("  Output:     %s (%s)\n", op_def$output_message, out_elem))
+    } else {
+      cat(sprintf("  Output:     %s\n", op_def$output_message))
+    }
   }
   if (
     !is.null(op_def$documentation) &&
@@ -157,30 +177,80 @@ soap_describe_operation <- function(op_name, op_def, schema) {
   ))
 }
 
-soap_print_factory_summary <- function(schema, title = "<Factory>", max_per_kind = 10L) {
-  type_names <- if (!is.null(schema)) names(schema) else character(0)
-  kinds <- if (length(type_names) > 0L) {
-    vapply(
-      type_names,
-      function(nm) {
-        k <- schema[[nm]]$kind
-        if (!is.null(k) && length(k) == 1L && !is.na(k)) k else "unknown"
+soap_print_factory_summary <- function(
+  schema,
+  title = "<Factory>",
+  max_per_kind = 10L,
+  constructor_map = NULL
+) {
+  reg <- soap_as_registry(schema)
+  cands <- soap_collect_candidates(reg, prefer_elements = FALSE)
+  seen <- character(0)
+  entries <- list()
+  for (c in cands) {
+    if (!c$key %in% seen) {
+      seen <- c(seen, c$key)
+      entries[[length(entries) + 1L]] <- c
+    }
+  }
+
+  n_entries <- length(entries)
+  kinds <- if (n_entries > 0L) {
+    vapply(entries, function(e) soap_first_nonempty(e$kind, "unknown"), character(1))
+  } else {
+    character(0)
+  }
+  loc_names <- if (n_entries > 0L) {
+    vapply(entries, function(e) e$local, character(1))
+  } else {
+    character(0)
+  }
+  loc_counts <- if (n_entries > 0L) table(loc_names) else table(character(0))
+  ns_vals <- unique(unlist(lapply(entries, function(e) {
+    if (soap_is_nonempty_scalar(e$ns)) e$ns else NULL
+  }), use.names = FALSE))
+
+  format_label <- function(e) {
+    ctor <- if (!is.null(constructor_map) && e$key %in% names(constructor_map)) {
+      constructor_map[[e$key]]
+    } else {
+      NULL
+    }
+    if (loc_counts[[e$local]] > 1L) {
+      qn <- soap_format_qname(e$local, e$ns)
+      if (soap_is_nonempty_scalar(ctor) && !identical(ctor, e$local)) {
+        sprintf("%s (%s)", ctor, qn)
+      } else {
+        qn
+      }
+    } else {
+      e$local
+    }
+  }
+
+  labels <- if (n_entries > 0L) vapply(entries, format_label, character(1)) else character(0)
+  complex_names <- labels[kinds == "complex"]
+  simple_names <- labels[kinds == "simple"]
+  element_names <- labels[kinds == "element"]
+
+  cat(title, "\n", sep = "")
+  if (length(ns_vals) == 1L) {
+    cat(sprintf("  Namespace: %s\n", ns_vals[1L]))
+  } else if (length(ns_vals) > 1L) {
+    ns_labels <- vapply(
+      ns_vals,
+      function(u) {
+        pfx <- soap_preferred_ns_prefix(u, reg)
+        if (soap_is_nonempty_scalar(pfx)) sprintf("%s=%s", pfx, u) else u
       },
       character(1),
       USE.NAMES = FALSE
     )
-  } else {
-    character(0)
+    cat(sprintf("  Namespaces (%d): %s\n", length(ns_vals), paste(ns_labels, collapse = ", ")))
   }
-
-  complex_names <- type_names[kinds == "complex"]
-  simple_names <- type_names[kinds == "simple"]
-  element_names <- type_names[kinds == "element"]
-
-  cat(title, "\n", sep = "")
   cat(sprintf(
     "  Types: %d (%d complex, %d simple, %d element)\n",
-    length(type_names),
+    n_entries,
     length(complex_names),
     length(simple_names),
     length(element_names)
@@ -201,18 +271,66 @@ soap_print_factory_summary <- function(schema, title = "<Factory>", max_per_kind
   invisible(NULL)
 }
 
-soap_describe_type <- function(type_name, schema) {
-  if (is.null(schema) || is.null(schema[[type_name]])) {
+soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = NULL) {
+  if (is.null(schema)) {
     stop(sprintf("Type '%s' not found", type_name), call. = FALSE)
   }
-  td <- schema[[type_name]]
+
+  target_name <- type_name
+  target_ns <- ns
+  if (!is.null(constructor_map) && is.null(target_ns) && soap_is_nonempty_scalar(target_name)) {
+    matched_idx <- which(as.character(constructor_map) == as.character(target_name))
+    if (length(matched_idx) == 1L) {
+      target_name <- names(constructor_map)[[matched_idx]]
+    }
+  }
+
+  cand <- soap_resolve_candidate(
+    target_name,
+    ns = target_ns,
+    schema = schema,
+    domain = "types_first",
+    error_on_missing = TRUE,
+    error_on_ambiguous = TRUE,
+    call_hint = "describe_type"
+  )
+  td <- cand$def
   kind <- if (!is.null(td$kind) && length(td$kind) == 1L && !is.na(td$kind)) td$kind else "unknown"
-  cat(sprintf("<Type: %s (%s)>\n", type_name, kind))
+  cat(sprintf("<Type: %s (%s)>\n", cand$local, kind))
+  if (soap_is_nonempty_scalar(cand$ns)) {
+    cat(sprintf("  Namespace: %s\n", cand$ns))
+  }
+  if (!is.null(constructor_map) && cand$key %in% names(constructor_map)) {
+    ctor <- constructor_map[[cand$key]]
+    if (soap_is_nonempty_scalar(ctor) && !identical(ctor, cand$local)) {
+      cat(sprintf("  Constructor: %s()\n", ctor))
+    }
+  }
   if (!is.null(td$base) && length(td$base) == 1L && !is.na(td$base) && nzchar(td$base)) {
-    cat(sprintf("  Base: %s\n", td$base))
+    base_str <- if (
+      soap_is_nonempty_scalar(td$base_qname) &&
+        soap_is_nonempty_scalar(td$base_ns) &&
+        !identical(td$base_ns, soap_xsd_ns_uri()) &&
+        !identical(td$base_ns, cand$ns)
+    ) {
+      td$base_qname
+    } else {
+      td$base
+    }
+    cat(sprintf("  Base: %s\n", base_str))
   }
   if (!is.null(td$type) && length(td$type) == 1L && !is.na(td$type) && nzchar(td$type)) {
-    cat(sprintf("  Type: %s\n", td$type))
+    type_str <- if (
+      soap_is_nonempty_scalar(td$type_qname) &&
+        soap_is_nonempty_scalar(td$type_ns) &&
+        !identical(td$type_ns, soap_xsd_ns_uri()) &&
+        !identical(td$type_ns, cand$ns)
+    ) {
+      td$type_qname
+    } else {
+      td$type
+    }
+    cat(sprintf("  Type: %s\n", type_str))
   }
   if (!is.null(td$values) && length(td$values) > 0L) {
     cat(sprintf("  Values: %s\n", paste(td$values, collapse = ", ")))
@@ -220,8 +338,22 @@ soap_describe_type <- function(type_name, schema) {
   if (!is.null(td$attributes) && length(td$attributes) > 0L) {
     cat("  Attributes:\n")
     for (anm in names(td$attributes)) {
-      at <- td$attributes[[anm]]$type
-      at_str <- if (!is.null(at) && length(at) == 1L && !is.na(at)) at else "any"
+      at_def <- td$attributes[[anm]]
+      at <- at_def$type
+      at_str <- if (!is.null(at) && length(at) == 1L && !is.na(at)) {
+        if (
+          soap_is_nonempty_scalar(at_def$type_qname) &&
+            soap_is_nonempty_scalar(at_def$type_ns) &&
+            !identical(at_def$type_ns, soap_xsd_ns_uri()) &&
+            !identical(at_def$type_ns, cand$ns)
+        ) {
+          at_def$type_qname
+        } else {
+          at
+        }
+      } else {
+        "any"
+      }
       cat(sprintf("    - @%s: %s\n", anm, at_str))
     }
   }
@@ -229,13 +361,27 @@ soap_describe_type <- function(type_name, schema) {
     cat("  Elements:\n")
     for (enm in names(td$elements)) {
       el <- td$elements[[enm]]
-      et <- if (!is.null(el$type) && length(el$type) == 1L && !is.na(el$type)) el$type else "any"
+      et <- el$type
+      et_str <- if (!is.null(et) && length(et) == 1L && !is.na(et)) {
+        if (
+          soap_is_nonempty_scalar(el$type_qname) &&
+            soap_is_nonempty_scalar(el$type_ns) &&
+            !identical(el$type_ns, soap_xsd_ns_uri()) &&
+            !identical(el$type_ns, cand$ns)
+        ) {
+          el$type_qname
+        } else {
+          et
+        }
+      } else {
+        "any"
+      }
       occ <- if (!is.null(el$maxOccurs) && !is.na(el$maxOccurs) && identical(el$maxOccurs, "unbounded")) {
         " [unbounded]"
       } else {
         ""
       }
-      cat(sprintf("    - %s: %s%s\n", enm, et, occ))
+      cat(sprintf("    - %s: %s%s\n", enm, et_str, occ))
     }
   }
   invisible(td)
@@ -289,12 +435,16 @@ soap_format_object_value <- function(val, max_len = 60L) {
 
 soap_print_object <- function(x) {
   soap_type <- attr(x, "soap_type")
+  soap_ns <- attr(x, "soap_ns")
   type_label <- if (!is.null(soap_type) && length(soap_type) == 1L && !is.na(soap_type) && nzchar(soap_type)) {
     soap_type
   } else {
     "unknown"
   }
   cat(sprintf("<soap_object: %s>\n", type_label))
+  if (soap_is_nonempty_scalar(soap_ns)) {
+    cat(sprintf("  Namespace: %s\n", soap_ns))
+  }
 
   soap_attrs <- attr(x, "soap_attrs")
   if (is.null(soap_attrs)) {

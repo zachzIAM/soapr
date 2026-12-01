@@ -108,9 +108,12 @@ xsd_process_schema_node <- function(
     afd <- "unqualified"
   }
 
+  local_ns <- xml2::xml_ns(schema_node)
+  effective_ns <- wsdl_extend_namespace(c(local_ns, schema_ns))
+
   state$schemas[[length(state$schemas) + 1L]] <- list(
     node = schema_node,
-    ns = schema_ns,
+    ns = effective_ns,
     target_namespace = tns,
     element_form_default = efd,
     attribute_form_default = afd,
@@ -118,7 +121,7 @@ xsd_process_schema_node <- function(
     kind = kind
   )
 
-  imports <- xml2::xml_find_all(schema_node, "./xsd:import", schema_ns)
+  imports <- xml2::xml_find_all(schema_node, "./xsd:import", effective_ns)
   for (imp in imports) {
     loc <- xml2::xml_attr(imp, "schemaLocation")
     imp_tns <- xml2::xml_attr(imp, "namespace")
@@ -128,7 +131,7 @@ xsd_process_schema_node <- function(
     }
   }
 
-  includes <- xml2::xml_find_all(schema_node, "./xsd:include", schema_ns)
+  includes <- xml2::xml_find_all(schema_node, "./xsd:include", effective_ns)
   for (inc in includes) {
     loc <- xml2::xml_attr(inc, "schemaLocation")
     resolved <- wsdl_resolve_schema_location(loc, source_uri)
@@ -208,8 +211,27 @@ xsd_format_schemas_meta <- function(schemas) {
   })
 }
 
-xsd_find_global_element <- function(schemas, elem_name) {
-  xpath <- sprintf("./xsd:element[@name='%s']", elem_name)
+xsd_find_schema_definition <- function(schemas, tag, name, target_ns = NULL) {
+  if (!soap_is_nonempty_scalar(name)) {
+    return(NULL)
+  }
+  xpath <- sprintf("./xsd:%s[@name='%s']", tag, name)
+  has_tns <- soap_is_nonempty_scalar(target_ns)
+  if (has_tns) {
+    tns_str <- trimws(as.character(target_ns))
+    for (entry in schemas) {
+      entry_tns <- xsd_non_empty_scalar(entry$target_namespace)
+      if (!identical(entry_tns, tns_str)) {
+        next
+      }
+      node <- xml2::xml_find_first(entry$node, xpath, entry$ns)
+      if (!is_xml_missing(node)) {
+        return(list(node = node, ns = entry$ns, schema_meta = entry))
+      }
+    }
+    return(NULL)
+  }
+
   for (entry in schemas) {
     node <- xml2::xml_find_first(entry$node, xpath, entry$ns)
     if (!is_xml_missing(node)) {
@@ -219,13 +241,63 @@ xsd_find_global_element <- function(schemas, elem_name) {
   NULL
 }
 
-xsd_find_complex_type <- function(schemas, type_name) {
-  xpath <- sprintf("./xsd:complexType[@name='%s']", type_name)
-  for (entry in schemas) {
-    node <- xml2::xml_find_first(entry$node, xpath, entry$ns)
-    if (!is_xml_missing(node)) {
-      return(list(node = node, ns = entry$ns, schema_meta = entry))
+xsd_find_global_element <- function(schemas, elem_name, target_ns = NULL) {
+  xsd_find_schema_definition(schemas, "element", elem_name, target_ns = target_ns)
+}
+
+xsd_find_complex_type <- function(schemas, type_name, target_ns = NULL) {
+  xsd_find_schema_definition(schemas, "complexType", type_name, target_ns = target_ns)
+}
+
+xsd_collect_namespace_map <- function(schemas, doc_ns = NULL) {
+  boilerplate_uris <- c(
+    "http://schemas.xmlsoap.org/wsdl/",
+    "http://schemas.xmlsoap.org/wsdl/soap/",
+    "http://schemas.xmlsoap.org/wsdl/soap12/",
+    "http://schemas.xmlsoap.org/wsdl/http/",
+    "http://www.w3.org/2001/XMLSchema",
+    "http://www.w3.org/2001/XMLSchema-instance",
+    "http://www.w3.org/XML/1998/namespace"
+  )
+  prefix_to_uris <- list()
+  add_bindings <- function(ns_vec) {
+    if (is.null(ns_vec) || length(ns_vec) == 0L) {
+      return(invisible(NULL))
+    }
+    nms <- names(ns_vec)
+    for (i in seq_along(ns_vec)) {
+      pfx <- if (!is.null(nms)) nms[[i]] else ""
+      uri <- unname(ns_vec[[i]])
+      if (
+        soap_is_nonempty_scalar(pfx) &&
+          soap_is_nonempty_scalar(uri) &&
+          !(uri %in% boilerplate_uris)
+      ) {
+        prefix_to_uris[[pfx]] <<- unique(c(prefix_to_uris[[pfx]], uri))
+      }
     }
   }
-  NULL
+
+  if (!is.null(doc_ns)) {
+    add_bindings(doc_ns)
+  }
+  for (entry in schemas) {
+    add_bindings(entry$ns)
+    if (!is.null(entry$node) && inherits(entry$node, "xml_node")) {
+      node_map <- soap_get_node_ns_map(entry$node)
+      add_bindings(node_map$prefixes)
+    }
+  }
+
+  namespaces <- character(0)
+  prefix_collisions <- list()
+  for (pfx in names(prefix_to_uris)) {
+    uris <- prefix_to_uris[[pfx]]
+    if (length(uris) == 1L) {
+      namespaces[[pfx]] <- uris[1L]
+    } else if (length(uris) > 1L) {
+      prefix_collisions[[pfx]] <- uris
+    }
+  }
+  list(namespaces = namespaces, prefix_collisions = prefix_collisions)
 }

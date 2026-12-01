@@ -9,7 +9,49 @@ WSDL Parser
 WSDL Parser
 }
 \details{
-Parses a WSDL file to extract services, ports, operations, and types.
+Parses a WSDL 1.1 file or URL along with inline, imported (\code{<xsd:import>}),
+and included (\code{<xsd:include>}) XML Schemas to extract services, ports,
+bindings, operations (including \code{input_element} and \code{output_element}
+QNames), and a namespace-qualified schema registry.
+
+Internally, schemas are indexed by expanded QName (\code{"{targetNamespace}localName"})
+with named complex/simple types separated from global element declarations in
+\code{get_schema_registry()}. Unambiguous local names continue to resolve directly in
+\code{get_type_definitions()}, while identically named definitions in distinct
+namespaces remain addressable by QName without overwriting each other.
+}
+\examples{
+tmp <- tempfile(fileext = ".wsdl")
+writeLines(c(
+  '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+  '             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+  '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+  '             xmlns:tns="urn:orders" xmlns:bill="urn:billing" xmlns:ship="urn:shipping"',
+  '             targetNamespace="urn:orders">',
+  '  <types>',
+  '    <xsd:schema targetNamespace="urn:billing">',
+  '      <xsd:complexType name="Header"><xsd:sequence>',
+  '        <xsd:element name="InvoiceId" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '    <xsd:schema targetNamespace="urn:shipping">',
+  '      <xsd:complexType name="Header"><xsd:sequence>',
+  '        <xsd:element name="Carrier" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '    <xsd:schema targetNamespace="urn:orders">',
+  '      <xsd:complexType name="Order"><xsd:sequence>',
+  '        <xsd:element name="Id" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '  </types>',
+  '</definitions>'
+), tmp)
+parser <- WSDLParser$new(tmp)
+reg <- parser$get_schema_registry()
+names(reg$types)
+unlink(tmp)
+
 }
 \section{Public fields}{
 \if{html}{\out{<div class="r6-fields">}}
@@ -53,6 +95,7 @@ Parses a WSDL file to extract services, ports, operations, and types.
 \item \href{#method-WSDLParser-get_binding_soap_version}{\code{WSDLParser$get_binding_soap_version()}}
 \item \href{#method-WSDLParser-get_port_location}{\code{WSDLParser$get_port_location()}}
 \item \href{#method-WSDLParser-get_operations}{\code{WSDLParser$get_operations()}}
+\item \href{#method-WSDLParser-get_schema_registry}{\code{WSDLParser$get_schema_registry()}}
 \item \href{#method-WSDLParser-get_type_definitions}{\code{WSDLParser$get_type_definitions()}}
 \item \href{#method-WSDLParser-parse_complex_type}{\code{WSDLParser$parse_complex_type()}}
 \item \href{#method-WSDLParser-parse_simple_type}{\code{WSDLParser$parse_simple_type()}}
@@ -254,6 +297,20 @@ A list of operations.
 }
 }
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-WSDLParser-get_schema_registry"></a>}}
+\if{latex}{\out{\hypertarget{method-WSDLParser-get_schema_registry}{}}}
+\subsection{Method \code{get_schema_registry()}}{
+Get the namespace-qualified schema registry separating named types and global elements.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_schema_registry()}\if{html}{\out{</div>}}
+}
+
+\subsection{Returns}{
+A \code{soapr_schema_registry} list with \code{types}, \code{elements},
+\code{namespaces}, and \code{prefix_collisions}.
+}
+}
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_type_definitions"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_type_definitions}{}}}
 \subsection{Method \code{get_type_definitions()}}{
@@ -263,7 +320,7 @@ Get all type definitions across all WSDL, imported, and included schemas.
 }
 
 \subsection{Returns}{
-A list of type definitions.
+A list of type definitions (with an attached \code{soapr_registry} attribute).
 }
 }
 \if{html}{\out{<hr>}}

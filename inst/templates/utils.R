@@ -37,33 +37,68 @@ get_soap_envelope_ns <- soap_envelope_ns
 
 build_soap_content_type <- soap_content_type
 
+resolve_static_factory_ctor <- function(factory, t_name, schema = NULL) {
+  if (is.null(factory) || !soap_is_nonempty_scalar(t_name)) {
+    return(NULL)
+  }
+  factory_names <- names(factory)
+  ctor_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
+    get(".soapr_type_constructors", inherits = TRUE)
+  } else {
+    NULL
+  }
+  if (!is.null(ctor_map) && t_name %in% names(ctor_map)) {
+    mapped <- ctor_map[[t_name]]
+    if (mapped %in% factory_names) {
+      return(mapped)
+    }
+  }
+  if (t_name %in% factory_names) {
+    return(t_name)
+  }
+  cand <- if (!is.null(schema)) soap_resolve_candidate(t_name, schema = schema, domain = "types_first") else NULL
+  if (!is.null(cand) && !is.null(ctor_map) && cand$key %in% names(ctor_map)) {
+    mapped <- ctor_map[[cand$key]]
+    if (mapped %in% factory_names) {
+      return(mapped)
+    }
+  }
+  if (!is.null(cand) && cand$local %in% factory_names) {
+    return(cand$local)
+  }
+  NULL
+}
+
 static_instantiate_complex <- function(factory, schema) {
   if (is.null(factory)) {
     return(NULL)
   }
   function(t_name, obj) {
+    cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+    ctor <- resolve_static_factory_ctor(factory, t_name, schema = schema)
     if (
-      t_name %in% names(factory) &&
-        !is.null(schema[[t_name]]) &&
-        identical(schema[[t_name]]$kind, "complex")
+      !is.null(ctor) &&
+        !is.null(cand) &&
+        identical(cand$def$kind, "complex")
     ) {
-      return(do.call(factory[[t_name]], obj))
+      return(do.call(factory[[ctor]], obj))
     }
     NULL
   }
 }
 
-static_instantiate_leaf <- function(factory) {
+static_instantiate_leaf <- function(factory, schema = NULL) {
   if (is.null(factory)) {
     return(NULL)
   }
   function(t_name, converted) {
-    if (t_name %in% names(factory)) {
-      arg_names <- names(formals(factory[[t_name]]))
+    ctor <- resolve_static_factory_ctor(factory, t_name, schema = schema)
+    if (!is.null(ctor)) {
+      arg_names <- names(formals(factory[[ctor]]))
       if (length(arg_names) > 0L) {
         args <- list()
         args[[arg_names[1]]] <- converted
-        return(do.call(factory[[t_name]], args))
+        return(do.call(factory[[ctor]], args))
       }
     }
     NULL
@@ -76,7 +111,7 @@ deserialize_dynamic <- function(node, type_name, schema, factory = NULL) {
     type_name = type_name,
     schema = schema,
     instantiate_complex = static_instantiate_complex(factory, schema),
-    instantiate_leaf = static_instantiate_leaf(factory)
+    instantiate_leaf = static_instantiate_leaf(factory, schema)
   )
 }
 
@@ -86,15 +121,16 @@ deserialize <- function(node, type_name, schema, factory = NULL) {
     type_name = type_name,
     schema = schema,
     instantiate_complex = static_instantiate_complex(factory, schema),
-    instantiate_leaf = static_instantiate_leaf(factory)
+    instantiate_leaf = static_instantiate_leaf(factory, schema)
   )
 }
 
-extract_response_object <- function(content, schema, factory) {
+extract_response_object <- function(content, schema, factory, output_element = NULL) {
   soap_extract_response_object(
     content = content,
     schema = schema,
-    deserialize_fn = function(node, type_name) deserialize(node, type_name, schema, factory)
+    deserialize_fn = function(node, type_name) deserialize(node, type_name, schema, factory),
+    output_element = output_element
   )
 }
 
@@ -128,13 +164,16 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   }
 
   actual_type <- attr(obj, "soap_type")
-  if (!soap_is_subtype(actual_type, expected_type, get_schema())) { # nolint: object_usage_linter.
+  actual_ns <- attr(obj, "soap_ns")
+  # nolint next: object_usage_linter.
+  if (!soap_is_subtype(actual_type, expected_type, get_schema(), actual_ns = actual_ns)) {
+    actual_label <- soap_format_qname(actual_type, actual_ns)
     stop(
       sprintf(
         "Argument '%s' must be of SOAP type '%s', but got '%s'.",
         arg_name,
         expected_type,
-        actual_type
+        actual_label
       ),
       call. = FALSE
     )

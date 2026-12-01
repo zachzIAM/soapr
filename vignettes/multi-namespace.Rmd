@@ -1,0 +1,351 @@
+---
+title: "Multi-Namespace WSDLs & Disambiguating Colliding Types"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Multi-Namespace WSDLs & Disambiguating Colliding Types}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+registerS3method("print", "soap_object", get("print.soap_object", envir = asNamespace("soapr")))
+```
+
+Enterprise WSDLs (SAP, Oracle, Workday, financial data feeds) frequently import multiple XML Schemas that reuse common element and type names across different target namespaces—for example, `billing:Header` vs. `shipping:Header`, `bill:Status` (an enum) vs. `ship:Status` (a complex structure), or a global `<xsd:element name="Order">` alongside `<xsd:complexType name="Order">`.
+
+`soapr` indexes schemas internally by expanded QName (`{namespace}localName`) with strict separation between global `elements` and named `types`, while keeping common unambiguous usage completely zero-friction.
+
+Every example below runs offline using temporary imported XSD schemas and a mocked `httr2` transport.
+
+## 1. Setup: Multi-Namespace WSDL with Colliding Types & Elements
+
+```{r setup-multins}
+library(soapr)
+
+work_dir <- tempfile("soapr_multins_vig_")
+dir.create(work_dir, recursive = TRUE)
+
+billing_xsd <- '<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:tns="urn:example:billing"
+            targetNamespace="urn:example:billing"
+            elementFormDefault="qualified">
+  <xsd:simpleType name="Status">
+    <xsd:restriction base="xsd:string">
+      <xsd:enumeration value="PENDING"/>
+      <xsd:enumeration value="PAID"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:complexType name="Header">
+    <xsd:sequence>
+      <xsd:element name="InvoiceId" type="xsd:string"/>
+      <xsd:element name="TaxRate" type="xsd:double"/>
+    </xsd:sequence>
+    <xsd:attribute name="region" type="xsd:string"/>
+  </xsd:complexType>
+
+  <xsd:element name="RunBilling">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="Header" type="tns:Header"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+
+  <xsd:element name="OperationOut">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="BillingRef" type="xsd:string"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+</xsd:schema>'
+
+shipping_xsd <- '<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:tns="urn:example:shipping"
+            targetNamespace="urn:example:shipping"
+            elementFormDefault="unqualified">
+  <xsd:complexType name="Status">
+    <xsd:sequence>
+      <xsd:element name="Code" type="xsd:int"/>
+      <xsd:element name="Message" type="xsd:string"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:complexType name="Header">
+    <xsd:sequence>
+      <xsd:element name="Carrier" type="xsd:string"/>
+      <xsd:element name="TrackingNo" type="xsd:int"/>
+    </xsd:sequence>
+  </xsd:complexType>
+
+  <xsd:element name="RunShipping">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="Header" type="tns:Header"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+
+  <xsd:element name="OperationOut">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="TrackingCode" type="xsd:int"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+</xsd:schema>'
+
+writeLines(billing_xsd, file.path(work_dir, "billing.xsd"))
+writeLines(shipping_xsd, file.path(work_dir, "shipping.xsd"))
+
+orders_wsdl <- '<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+             xmlns:tns="urn:example:orders"
+             xmlns:bill="urn:example:billing"
+             xmlns:ship="urn:example:shipping"
+             targetNamespace="urn:example:orders">
+  <types>
+    <xsd:schema targetNamespace="urn:example:orders"
+                elementFormDefault="qualified">
+      <xsd:import namespace="urn:example:billing" schemaLocation="billing.xsd"/>
+      <xsd:import namespace="urn:example:shipping" schemaLocation="shipping.xsd"/>
+
+      <!-- Global element and complexType sharing the same name "Order" -->
+      <xsd:element name="Order" type="tns:Order"/>
+      <xsd:complexType name="Order">
+        <xsd:sequence>
+          <xsd:element name="OrderId" type="xsd:string"/>
+          <xsd:element name="Billing" type="bill:Header"/>
+          <xsd:element name="Shipping" type="ship:Header"/>
+          <xsd:element name="PayStatus" type="bill:Status"/>
+          <xsd:element name="ShipStatus" type="ship:Status"/>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:element name="SubmitOrder">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="Order" type="tns:Order"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+
+      <xsd:element name="SubmitOrderResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="Accepted" type="xsd:boolean"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+
+  <message name="SubmitOrderIn"><part name="parameters" element="tns:SubmitOrder"/></message>
+  <message name="SubmitOrderOut"><part name="parameters" element="tns:SubmitOrderResponse"/></message>
+  <message name="BillingIn"><part name="parameters" element="bill:RunBilling"/></message>
+  <message name="BillingOut"><part name="parameters" element="bill:OperationOut"/></message>
+  <message name="ShippingIn"><part name="parameters" element="ship:RunShipping"/></message>
+  <message name="ShippingOut"><part name="parameters" element="ship:OperationOut"/></message>
+
+  <portType name="OrdersPortType">
+    <operation name="SubmitOrder">
+      <input message="tns:SubmitOrderIn"/><output message="tns:SubmitOrderOut"/>
+    </operation>
+    <operation name="RunBilling">
+      <input message="tns:BillingIn"/><output message="tns:BillingOut"/>
+    </operation>
+    <operation name="RunShipping">
+      <input message="tns:ShippingIn"/><output message="tns:ShippingOut"/>
+    </operation>
+  </portType>
+
+  <binding name="OrdersBinding" type="tns:OrdersPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="SubmitOrder">
+      <soap:operation soapAction="urn:example:orders/SubmitOrder"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="RunBilling">
+      <soap:operation soapAction="urn:example:orders/RunBilling"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="RunShipping">
+      <soap:operation soapAction="urn:example:orders/RunShipping"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+
+  <service name="OrdersService">
+    <port name="OrdersPort" binding="tns:OrdersBinding">
+      <soap:address location="https://api.example.com/orders"/>
+    </port>
+  </service>
+</definitions>'
+
+wsdl_path <- file.path(work_dir, "orders.wsdl")
+writeLines(orders_wsdl, wsdl_path)
+```
+
+## 2. Discovering Namespaces, Types & Operations
+
+Use `WSDLParser$get_schema_registry()`, `print(svc$factory)`, `svc$describe_type()`, and `svc$describe_operation()` to discover namespaces without opening raw WSDL XML:
+
+```{r inspect-namespaces}
+parser <- WSDLParser$new(wsdl_path)
+reg <- parser$get_schema_registry()
+
+names(reg$types)
+names(reg$elements)
+
+mock_transport <- function(req) {
+  body_txt <- req$body$data
+  resp_xml <- if (grepl("RunBilling", body_txt, fixed = TRUE)) {
+    paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      "<soap:Body><OperationOut><BillingRef>BILL-42</BillingRef></OperationOut></soap:Body>",
+      "</soap:Envelope>"
+    )
+  } else if (grepl("RunShipping", body_txt, fixed = TRUE)) {
+    paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      "<soap:Body><OperationOut><TrackingCode>9001</TrackingCode></OperationOut></soap:Body>",
+      "</soap:Envelope>"
+    )
+  } else {
+    paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      '<soap:Body><SubmitOrderResponse xmlns="urn:example:orders">',
+      "<Accepted>true</Accepted></SubmitOrderResponse></soap:Body></soap:Envelope>"
+    )
+  }
+  httr2::response(
+    status_code = 200L,
+    url = req$url,
+    headers = list("Content-Type" = "text/xml; charset=utf-8"),
+    body = charToRaw(enc2utf8(resp_xml))
+  )
+}
+
+svc <- soap_client(wsdl_path, transport = mock_transport)
+print(svc$factory)
+svc$describe_type("Order")
+svc$describe_type("Header", ns = "urn:example:billing")
+svc$describe_operation("RunBilling")
+```
+
+Notice how:
+
+- `<xsd:element name="Order" type="tns:Order"/>` and `<xsd:complexType name="Order">` are stored separately in `reg$elements` vs. `reg$types`, so `"Order"` stays unambiguous and resolves to the complexType definition.
+- Colliding types display as `{urn:example:billing}Header` and `{urn:example:shipping}Header` in `print(svc$factory)`.
+
+## 3. Dynamic Client: Zero Friction for Unique Types, Clear Errors on Collisions
+
+Whenever a type name is unique across all imported schemas (`Order`, `SubmitOrder`), bare local names work directly. If a bare name matches definitions in multiple namespaces, `factory$create()` stops with an actionable message listing each namespace and valid disambiguation forms:
+
+```{r dynamic-disambiguation}
+# Ambiguous bare name -> informative error listing colliding namespaces
+try(svc$factory$create("Header"))
+
+# Disambiguate using ns =, "{ns}local", or "prefix:local"
+bill_hdr <- svc$factory$create(
+  "Header",
+  ns = "urn:example:billing",
+  InvoiceId = "INV-100",
+  TaxRate = 0.2,
+  region = "EU"
+)
+
+ship_hdr <- svc$factory$create(
+  "{urn:example:shipping}Header",
+  Carrier = "DHL",
+  TrackingNo = 12345L
+)
+
+ship_status <- svc$factory$create("ship:Status", Code = 1L, Message = "Dispatched")
+
+order_obj <- svc$factory$create(
+  "Order",
+  OrderId = "ORD-1",
+  Billing = bill_hdr,
+  Shipping = ship_hdr,
+  PayStatus = "PAID",
+  ShipStatus = ship_status
+)
+
+print(bill_hdr)
+```
+
+Every `soap_object` preserves both the XML local name (`attr(x, "soap_type")`) and its schema namespace URI (`attr(x, "soap_ns")`), ensuring accurate XML serialization even when nested across namespaces:
+
+```{r dynamic-calls}
+res_order <- svc$client$SubmitOrder(Order = order_obj)
+res_order$Accepted
+
+# output_element disambiguates identical <OperationOut> response tags per operation
+res_bill <- svc$client$RunBilling(Header = bill_hdr)
+res_ship <- svc$client$RunShipping(Header = ship_hdr)
+
+c(billing_ref = res_bill$BillingRef, tracking_code = res_ship$TrackingCode)
+```
+
+## 4. Static Package Generator: Deterministic Constructor Names
+
+When generating a standalone R package via `soap_generate()`, unambiguous types keep their clean bare constructor names (`client$types$Order(...)`), while colliding types receive deterministic prefix-qualified constructor names (`bill_Header(...)`, `ship_Header(...)`, `bill_Status(...)`, `ship_Status(...)`). Every generated object retains full `soap_type` and `soap_ns` metadata:
+
+```{r static-disambiguation}
+pkg_root <- file.path(work_dir, "pkg")
+lib_dir <- file.path(work_dir, "lib")
+dir.create(pkg_root)
+dir.create(lib_dir)
+
+soap_generate(wsdl_path, pkg_root, "multinsorders")
+
+old_r_tests <- Sys.getenv("R_TESTS", unset = NA_character_)
+if (!is.na(old_r_tests)) Sys.unsetenv("R_TESTS")
+utils::install.packages(
+  file.path(pkg_root, "multinsorders"),
+  lib = lib_dir,
+  repos = NULL,
+  type = "source",
+  quiet = TRUE
+)
+if (!is.na(old_r_tests)) Sys.setenv(R_TESTS = old_r_tests)
+
+old_libs <- .libPaths()
+.libPaths(c(lib_dir, old_libs))
+
+client <- getExportedValue("multinsorders", "new_client")(transport = mock_transport)
+print(client$types)
+
+# Bare constructor for unambiguous type, deterministic prefix constructors for collisions
+s_bill <- client$types$bill_Header(InvoiceId = "INV-100", TaxRate = 0.2, region = "EU")
+s_ship <- client$types$ship_Header(Carrier = "DHL", TrackingNo = 12345L)
+s_order <- client$types$Order(
+  OrderId = "ORD-1",
+  Billing = s_bill,
+  Shipping = s_ship,
+  PayStatus = client$types$bill_Status("PAID"),
+  ShipStatus = client$types$ship_Status(Code = 1L, Message = "Dispatched")
+)
+
+static_res <- client$SubmitOrder(Order = s_order)
+static_res$Accepted
+```
+
+```{r cleanup-multins, include = FALSE}
+if (isNamespaceLoaded("multinsorders")) {
+  unloadNamespace("multinsorders")
+}
+registerS3method("print", "soap_object", get("print.soap_object", envir = asNamespace("soapr")))
+.libPaths(old_libs)
+unlink(work_dir, recursive = TRUE)
+```

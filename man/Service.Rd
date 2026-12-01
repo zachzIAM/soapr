@@ -9,7 +9,47 @@ Service Class
 Service Class
 }
 \details{
-Represents a SOAP service.
+Coordinates WSDL parsing, port selection, schema inspection, and the
+\code{\link{Factory}} and \code{\link{Client}} for a SOAP service.
+
+For multi-namespace WSDLs, use \code{print(svc$factory)} to list discovered
+namespaces and types, \code{svc$describe_type("Order")} for unique types, or
+\code{svc$describe_type("Header", ns = "urn:billing")} /
+\code{svc$describe_type("{urn:billing}Header")} for colliding names.
+}
+\examples{
+tmp <- tempfile(fileext = ".wsdl")
+writeLines(c(
+  '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+  '             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+  '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+  '             xmlns:tns="urn:orders" targetNamespace="urn:orders">',
+  '  <types><xsd:schema targetNamespace="urn:orders">',
+  '    <xsd:complexType name="Order"><xsd:sequence>',
+  '      <xsd:element name="Id" type="xsd:string"/>',
+  '    </xsd:sequence></xsd:complexType>',
+  '    <xsd:element name="GetOrder"><xsd:complexType><xsd:sequence>',
+  '      <xsd:element name="Id" type="xsd:string"/>',
+  '    </xsd:sequence></xsd:complexType></xsd:element>',
+  '  </xsd:schema></types>',
+  '  <message name="In"><part name="parameters" element="tns:GetOrder"/></message>',
+  '  <portType name="PT"><operation name="GetOrder">',
+  '    <input message="tns:In"/>',
+  '  </operation></portType>',
+  '  <binding name="B" type="tns:PT">',
+  '    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+  '    <operation name="GetOrder"><soap:operation soapAction="urn:GetOrder"/></operation>',
+  '  </binding>',
+  '  <service name="S"><port name="P" binding="tns:B">',
+  '    <soap:address location="https://example.com/soap"/>',
+  '  </port></service>',
+  '</definitions>'
+), tmp)
+svc <- soap_client(tmp)
+svc$describe_operation("GetOrder")
+svc$describe_type("Order")
+unlink(tmp)
+
 }
 \section{Public fields}{
 \if{html}{\out{<div class="r6-fields">}}
@@ -170,13 +210,15 @@ Invisibly returns the structured operation description list.
 \subsection{Method \code{describe_type()}}{
 Describe a WSDL schema type.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Service$describe_type(name)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Service$describe_type(name, ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{name}}{Type name to inspect.}
+\item{\code{name}}{Type name to inspect (local name, \code{"{ns}local"}, or \code{"prefix:local"}).}
+
+\item{\code{ns}}{Optional namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }

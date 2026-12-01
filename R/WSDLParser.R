@@ -1,6 +1,48 @@
 #' WSDL Parser
 #'
-#' Parses a WSDL file to extract services, ports, operations, and types.
+#' Parses a WSDL 1.1 file or URL along with inline, imported (\code{<xsd:import>}),
+#' and included (\code{<xsd:include>}) XML Schemas to extract services, ports,
+#' bindings, operations (including \code{input_element} and \code{output_element}
+#' QNames), and a namespace-qualified schema registry.
+#'
+#' @details
+#' Internally, schemas are indexed by expanded QName (\code{"{targetNamespace}localName"})
+#' with named complex/simple types separated from global element declarations in
+#' \code{get_schema_registry()}. Unambiguous local names continue to resolve directly in
+#' \code{get_type_definitions()}, while identically named definitions in distinct
+#' namespaces remain addressable by QName without overwriting each other.
+#'
+#' @examples
+#' tmp <- tempfile(fileext = ".wsdl")
+#' writeLines(c(
+#'   '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+#'   '             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+#'   '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+#'   '             xmlns:tns="urn:orders" xmlns:bill="urn:billing" xmlns:ship="urn:shipping"',
+#'   '             targetNamespace="urn:orders">',
+#'   '  <types>',
+#'   '    <xsd:schema targetNamespace="urn:billing">',
+#'   '      <xsd:complexType name="Header"><xsd:sequence>',
+#'   '        <xsd:element name="InvoiceId" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '    <xsd:schema targetNamespace="urn:shipping">',
+#'   '      <xsd:complexType name="Header"><xsd:sequence>',
+#'   '        <xsd:element name="Carrier" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '    <xsd:schema targetNamespace="urn:orders">',
+#'   '      <xsd:complexType name="Order"><xsd:sequence>',
+#'   '        <xsd:element name="Id" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '  </types>',
+#'   '</definitions>'
+#' ), tmp)
+#' parser <- WSDLParser$new(tmp)
+#' reg <- parser$get_schema_registry()
+#' names(reg$types)
+#' unlink(tmp)
 #'
 #' @export
 WSDLParser <- R6::R6Class(
@@ -285,35 +327,41 @@ WSDLParser <- R6::R6Class(
         input_msg <- self$strip_ns(xml2::xml_attr(input, "message"))
         output_msg <- self$strip_ns(xml2::xml_attr(output, "message"))
 
-        input_element <- NULL
-        if (!is.na(input_msg)) {
-          msg_xpath <- sprintf("//wsdl:message[@name='%s']", input_msg)
+        resolve_msg_part_element <- function(msg_name) {
+          if (is.na(msg_name) || !nzchar(msg_name)) {
+            return(list(local = NULL, qname = NULL))
+          }
+          msg_xpath <- sprintf("//wsdl:message[@name='%s']", msg_name)
           msg_node <- xml2::xml_find_first(self$doc, msg_xpath, self$ns)
           if (is_xml_missing(msg_node)) {
-            stop(sprintf("Message '%s' not found in WSDL", input_msg))
+            stop(sprintf("Message '%s' not found in WSDL", msg_name))
           }
           part <- xml2::xml_find_first(msg_node, "./wsdl:part[@name='parameters']", self$ns)
           if (is_xml_missing(part)) {
             part <- xml2::xml_find_first(msg_node, "./wsdl:part", self$ns)
           }
-          if (!is_xml_missing(part)) {
-            input_element <- self$strip_ns(xml2::xml_attr(part, "element"))
+          if (is_xml_missing(part)) {
+            return(list(local = NULL, qname = NULL))
           }
-        }
-        if (!is.na(output_msg)) {
-          msg_xpath <- sprintf("//wsdl:message[@name='%s']", output_msg)
-          msg_node <- xml2::xml_find_first(self$doc, msg_xpath, self$ns)
-          if (is_xml_missing(msg_node)) {
-            stop(sprintf("Message '%s' not found in WSDL", output_msg))
+          q <- soap_resolve_xml_qname(xml2::xml_attr(part, "element"), node = part, schema_ns = self$ns)
+          if (is.null(q)) {
+            return(list(local = NULL, qname = NULL))
           }
+          list(local = q$local, qname = q$qname)
         }
+
+        in_part <- resolve_msg_part_element(input_msg)
+        out_part <- resolve_msg_part_element(output_msg)
 
         list(
           name = op_name,
           action = ops_meta[[op_name]]$action,
           input_message = input_msg,
-          input_element = input_element,
+          input_element = in_part$local,
+          input_element_qname = in_part$qname,
           output_message = output_msg,
+          output_element = out_part$local,
+          output_element_qname = out_part$qname,
           documentation = self$parse_documentation(op_node)
         )
       })
@@ -326,14 +374,26 @@ WSDLParser <- R6::R6Class(
     },
 
     #' @description
+    #' Get the namespace-qualified schema registry separating named types and global elements.
+    #' @return A \code{soapr_schema_registry} list with \code{types}, \code{elements},
+    #'   \code{namespaces}, and \code{prefix_collisions}.
+    get_schema_registry = function() {
+      if (length(self$schemas) == 0L) {
+        return(soap_as_registry(NULL))
+      }
+      self$parse_schema_defaults()
+      xsd_parse_schema_registry(self$schemas, doc_ns = self$ns)
+    },
+
+    #' @description
     #' Get all type definitions across all WSDL, imported, and included schemas.
-    #' @return A list of type definitions.
+    #' @return A list of type definitions (with an attached \code{soapr_registry} attribute).
     get_type_definitions = function() {
       if (length(self$schemas) == 0L) {
         return(list())
       }
       self$parse_schema_defaults()
-      xsd_get_type_definitions(self$schemas)
+      xsd_get_type_definitions(self$schemas, doc_ns = self$ns)
     },
 
     #' @description

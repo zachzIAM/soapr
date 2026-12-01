@@ -19,7 +19,71 @@ gen_escape_r_string <- function(x) {
   gsub("'", "\\\\'", x, fixed = TRUE)
 }
 
+gen_derive_ns_slug <- function(ns_uri, reg) {
+  if (!soap_is_nonempty_scalar(ns_uri)) {
+    return("ns")
+  }
+  pfx <- soap_preferred_ns_prefix(ns_uri, reg)
+  if (soap_is_nonempty_scalar(pfx)) {
+    slug <- gsub("[^A-Za-z0-9_]+", "_", pfx)
+    slug <- gsub("^_+|_+$", "", slug)
+    if (nzchar(slug)) {
+      return(slug)
+    }
+  }
+  parts <- unlist(strsplit(as.character(ns_uri), "[:/#]+"), use.names = FALSE)
+  parts <- parts[nzchar(parts)]
+  raw_seg <- if (length(parts) > 0L) utils::tail(parts, 1L) else "ns"
+  slug <- gsub("[^A-Za-z0-9_]+", "_", raw_seg)
+  slug <- gsub("^_+|_+$", "", slug)
+  if (!nzchar(slug) || grepl("^[0-9]", slug)) {
+    slug <- paste0("ns_", slug)
+  }
+  slug
+}
+
 gen_build_types_view_model <- function(types) {
+  reg <- soap_as_registry(types)
+  raw_cands <- soap_collect_candidates(reg, prefer_elements = FALSE)
+  entries <- list()
+  seen_keys <- character(0)
+  for (c in raw_cands) {
+    if (!c$key %in% seen_keys) {
+      seen_keys <- c(seen_keys, c$key)
+      entries[[length(entries) + 1L]] <- c
+    }
+  }
+
+  local_names <- if (length(entries) > 0L) vapply(entries, `[[`, character(1), "local") else character(0)
+  local_counts <- if (length(local_names) > 0L) table(local_names) else table(character(0))
+
+  ctor_names <- character(length(entries))
+  used_ctors <- character(0)
+  # Reserve unambiguous names first so colliding prefixed names never steal a bare slot
+  for (i in seq_along(entries)) {
+    e <- entries[[i]]
+    if (local_counts[[e$local]] == 1L) {
+      ctor_names[[i]] <- e$local
+      used_ctors <- c(used_ctors, e$local)
+    }
+  }
+  for (i in seq_along(entries)) {
+    e <- entries[[i]]
+    if (nzchar(ctor_names[[i]])) {
+      next
+    }
+    slug <- gen_derive_ns_slug(e$ns, reg)
+    base_cand <- paste0(slug, "_", e$local)
+    cand <- base_cand
+    suffix <- 2L
+    while (cand %in% used_ctors) {
+      cand <- paste0(base_cand, "_", suffix)
+      suffix <- suffix + 1L
+    }
+    ctor_names[[i]] <- cand
+    used_ctors <- c(used_ctors, cand)
+  }
+
   process_attribute <- function(attr) {
     default_val <- "NA"
     doc_text <- attr$documentation %||% paste("Attribute", attr$name)
@@ -54,8 +118,19 @@ gen_build_types_view_model <- function(types) {
   }
 
   type_list <- purrr::imap(
-    types,
-    function(.x, .y) {
+    entries,
+    function(entry, idx) {
+      .x <- entry$def
+      local_name <- entry$local
+      type_ns <- entry$ns
+      ctor_name <- ctor_names[[idx]]
+      is_colliding <- local_counts[[local_name]] > 1L
+      ns_doc_suffix <- if (is_colliding && soap_is_nonempty_scalar(type_ns)) {
+        sprintf(" (namespace: %s)", type_ns)
+      } else {
+        ""
+      }
+
       if (.x$kind == "complex") {
         attributes_handling <- purrr::map(.x$attributes, process_attribute)
         elements_handling <- purrr::map(.x$elements, process_element)
@@ -67,7 +142,7 @@ gen_build_types_view_model <- function(types) {
             body = as.name(val_field),
             param_doc = sprintf("%s Text content (%s).", val_field, .x$base %||% "string"),
             name = val_field,
-            type_override = .x$base
+            type_override = .x$base_qname %||% .x$base
           )
         }
 
@@ -99,13 +174,15 @@ gen_build_types_view_model <- function(types) {
           )
         }
 
-        doc_str <- .x$documentation %||% paste("Constructor for", .y)
+        doc_str <- .x$documentation %||% paste0("Constructor for ", local_name, ns_doc_suffix)
         validations <- c()
 
         process_enum <- function(item, item_def) {
-          type_name <- item$type_override %||% if (!is.null(item_def)) item_def$type else NULL
-          if (!is.null(type_name)) {
-            type_def <- types[[type_name]]
+          type_key <- item$type_override %||%
+            if (!is.null(item_def)) soap_first_nonempty(item_def$type_qname, item_def$type) else NULL
+          if (!is.null(type_key)) {
+            type_cand <- soap_resolve_candidate(type_key, schema = reg, domain = "types_first")
+            type_def <- if (!is.null(type_cand)) type_cand$def else NULL
             if (
               !is.null(type_def) &&
                 type_def$kind == "simple" &&
@@ -212,8 +289,12 @@ gen_build_types_view_model <- function(types) {
         }
 
         list(
-          name = gen_escape_r_string(.y),
-          r_name = gen_quote_r_ident(.y),
+          key = gen_escape_r_string(entry$key),
+          name = gen_escape_r_string(local_name),
+          ctor_name = gen_escape_r_string(ctor_name),
+          r_name = gen_quote_r_ident(ctor_name),
+          soap_ns = gen_escape_r_string(type_ns %||% ""),
+          has_ns = soap_is_nonempty_scalar(type_ns),
           doc = doc_str,
           param_docs_str = param_docs_str,
           args = args,
@@ -226,13 +307,17 @@ gen_build_types_view_model <- function(types) {
           is_complex = TRUE
         )
       } else if (.x$kind == "element") {
-        arg_name <- .x$name
+        arg_name <- .x$name %||% local_name
         r_arg_name <- gen_quote_r_ident(arg_name)
-        doc_str <- .x$documentation %||% paste("Create", .y)
+        doc_str <- .x$documentation %||% paste0("Create ", local_name, ns_doc_suffix)
 
         list(
-          name = gen_escape_r_string(.y),
-          r_name = gen_quote_r_ident(.y),
+          key = gen_escape_r_string(entry$key),
+          name = gen_escape_r_string(local_name),
+          ctor_name = gen_escape_r_string(ctor_name),
+          r_name = gen_quote_r_ident(ctor_name),
+          soap_ns = gen_escape_r_string(type_ns %||% ""),
+          has_ns = soap_is_nonempty_scalar(type_ns),
           doc = doc_str,
           param_docs_str = sprintf("#' @param %s The value.", arg_name),
           args = paste0(r_arg_name, " = NA"),
@@ -266,9 +351,13 @@ gen_build_types_view_model <- function(types) {
           )
 
           list(
-            name = gen_escape_r_string(.y),
-            r_name = gen_quote_r_ident(.y),
-            doc = paste("Create Enum", .y),
+            key = gen_escape_r_string(entry$key),
+            name = gen_escape_r_string(local_name),
+            ctor_name = gen_escape_r_string(ctor_name),
+            r_name = gen_quote_r_ident(ctor_name),
+            soap_ns = gen_escape_r_string(type_ns %||% ""),
+            has_ns = soap_is_nonempty_scalar(type_ns),
+            doc = paste0("Create Enum ", local_name, ns_doc_suffix),
             param_docs_str = sprintf("#' @param %s One of: %s", arg_name, vals_str),
             args = paste0(arg_name, " = NA"),
             attr_names = NULL,
@@ -280,9 +369,13 @@ gen_build_types_view_model <- function(types) {
         } else {
           arg_name <- "value"
           list(
-            name = gen_escape_r_string(.y),
-            r_name = gen_quote_r_ident(.y),
-            doc = paste("Create", .y),
+            key = gen_escape_r_string(entry$key),
+            name = gen_escape_r_string(local_name),
+            ctor_name = gen_escape_r_string(ctor_name),
+            r_name = gen_quote_r_ident(ctor_name),
+            soap_ns = gen_escape_r_string(type_ns %||% ""),
+            has_ns = soap_is_nonempty_scalar(type_ns),
+            doc = paste0("Create ", local_name, ns_doc_suffix),
             param_docs_str = sprintf("#' @param %s The value.", arg_name),
             args = paste0(arg_name, " = NA"),
             attr_names = NULL,

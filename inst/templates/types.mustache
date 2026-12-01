@@ -1,3 +1,9 @@
+.soapr_type_constructors <- {{#has_types}}c(
+  {{#types}}
+  "{{{key}}}" = "{{{ctor_name}}}"{{^last}},{{/last}}
+  {{/types}}
+){{/has_types}}{{^has_types}}character(0){{/has_types}}
+
 #' Type Factory
 #' @description Factory for creating SOAP complex types.
 #' @importFrom R6 R6Class
@@ -10,16 +16,27 @@ TypeFactory <- R6::R6Class(
     #' @param ... Additional arguments (unused).
     #' @return Invisibly returns \code{self}.
     print = function(...) {
-      soap_print_factory_summary(get_schema(), title = "<TypeFactory>")
+      soap_print_factory_summary(
+        get_schema(),
+        title = "<TypeFactory>",
+        constructor_map = .soapr_type_constructors
+      )
       invisible(self)
     },
 
     #' @description
     #' Describe a WSDL schema type.
-    #' @param name Type name to inspect.
+    #' @param name Type name, expanded QName (\code{"{ns}local"}), prefixed name,
+    #'   or disambiguated constructor name to inspect.
+    #' @param ns Optional namespace URI to disambiguate colliding type names.
     #' @return Invisibly returns the type definition list.
-    describe_type = function(name) {
-      soap_describe_type(name, get_schema())
+    describe_type = function(name, ns = NULL) {
+      soap_describe_type(
+        name,
+        get_schema(),
+        ns = ns,
+        constructor_map = .soapr_type_constructors
+      )
     }{{#has_types}},{{/has_types}}
 
     {{#types}}
@@ -32,6 +49,9 @@ TypeFactory <- R6::R6Class(
       class(obj) <- c("soap_object", "list")
       {{/is_complex}}
       attr(obj, "soap_type") <- "{{{name}}}"
+      {{#has_ns}}
+      attr(obj, "soap_ns") <- "{{{soap_ns}}}"
+      {{/has_ns}}
       {{#has_attrs}}
       attr(obj, "soap_attrs") <- {{{attr_names}}}
       {{/has_attrs}}

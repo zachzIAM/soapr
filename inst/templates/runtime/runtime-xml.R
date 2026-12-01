@@ -292,10 +292,12 @@ soap_build_xml_node <- function(
   is_missing_val <- is.null(value) ||
     (!is.raw(value) && is.atomic(value) && length(value) == 1L && is.na(value))
 
+  eff_efd <- soap_first_nonempty(elem_def$element_form_default, element_form_default)
+
   if (soap_is_nil(value) || (is_missing_val && isTRUE(elem_def$nillable) && soap_elem_is_required(elem_def))) {
     node_ns <- soap_resolve_node_ns(
       ns = effective_ns,
-      element_form_default = element_form_default,
+      element_form_default = eff_efd,
       target_namespace = elem_tns
     )
     child <- soap_add_namespaced_child(parent, name, node_ns)
@@ -337,13 +339,19 @@ soap_build_xml_node <- function(
 
   node_ns <- soap_resolve_node_ns(
     ns = effective_ns,
-    element_form_default = element_form_default,
+    element_form_default = eff_efd,
     target_namespace = elem_tns
   )
 
   if (is.list(value)) {
     soap_type <- attr(value, "soap_type")
-    obj_type_def <- if (!is.null(schema) && !is.null(soap_type)) schema[[soap_type]] else NULL
+    soap_ns <- attr(value, "soap_ns")
+    obj_cand <- if (!is.null(schema) && soap_is_nonempty_scalar(soap_type)) {
+      soap_resolve_candidate(soap_type, ns = soap_ns, schema = schema, domain = "types_first")
+    } else {
+      NULL
+    }
+    obj_type_def <- if (!is.null(obj_cand)) obj_cand$def else NULL
     child_tns <- if (
       !is.null(obj_type_def$target_namespace) &&
         length(obj_type_def$target_namespace) == 1L &&
@@ -351,6 +359,8 @@ soap_build_xml_node <- function(
         nzchar(obj_type_def$target_namespace)
     ) {
       obj_type_def$target_namespace
+    } else if (soap_is_nonempty_scalar(soap_ns)) {
+      soap_ns
     } else {
       target_namespace
     }
@@ -384,11 +394,14 @@ soap_build_xml_node <- function(
     }
 
     child <- soap_add_namespaced_child(parent, name, node_ns)
+    expected_type_key <- if (!is.null(elem_def)) soap_first_nonempty(elem_def$type_qname, elem_def$type) else NULL
+    actual_qname <- soap_format_qname(soap_type, soap_ns)
     if (
       !is.null(soap_type) &&
-        !is.null(elem_def$type) &&
-        !identical(soap_type, elem_def$type) &&
-        soap_is_subtype(soap_type, elem_def$type, schema)
+        !is.null(expected_type_key) &&
+        !identical(soap_type, expected_type_key) &&
+        !identical(actual_qname, expected_type_key) &&
+        soap_is_subtype(soap_type, expected_type_key, schema, actual_ns = soap_ns)
     ) {
       xsi_prefix <- soap_ensure_ns_prefix(
         child,

@@ -1,6 +1,52 @@
 #' Factory Class
 #'
-#' Creates objects for SOAP requests.
+#' Creates and deserializes \code{soap_object} instances and converts R values
+#' according to parsed WSDL/XSD schemas.
+#'
+#' @details
+#' Unambiguous type names work directly with bare local names
+#' (\code{factory$create("Order", ...)}). When multiple namespaces define the same
+#' local name (such as \code{billing:Header} vs \code{shipping:Header}), pass
+#' \code{ns = "<uri>"}, expanded QName \code{"{<uri>}Header"}, or a unique WSDL
+#' prefix \code{"<prefix>:Header"}. Passing an ambiguous bare name throws an
+#' informative error listing all matching namespaces.
+#'
+#' @examples
+#' tmp <- tempfile(fileext = ".wsdl")
+#' writeLines(c(
+#'   '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+#'   '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+#'   '             xmlns:bill="urn:billing" xmlns:ship="urn:shipping"',
+#'   '             targetNamespace="urn:orders">',
+#'   '  <types>',
+#'   '    <xsd:schema targetNamespace="urn:billing">',
+#'   '      <xsd:complexType name="Header"><xsd:sequence>',
+#'   '        <xsd:element name="InvoiceId" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '    <xsd:schema targetNamespace="urn:shipping">',
+#'   '      <xsd:complexType name="Header"><xsd:sequence>',
+#'   '        <xsd:element name="Carrier" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '    <xsd:schema targetNamespace="urn:orders">',
+#'   '      <xsd:complexType name="Order"><xsd:sequence>',
+#'   '        <xsd:element name="Id" type="xsd:string"/>',
+#'   '      </xsd:sequence></xsd:complexType>',
+#'   '    </xsd:schema>',
+#'   '  </types>',
+#'   '</definitions>'
+#' ), tmp)
+#' factory <- Factory$new(WSDLParser$new(tmp))
+#'
+#' # Unambiguous bare name
+#' order <- factory$create("Order", Id = "ORD-1")
+#'
+#' # Colliding names disambiguated by namespace, expanded QName, or prefix
+#' bill_hdr <- factory$create("Header", ns = "urn:billing", InvoiceId = "INV-1")
+#' ship_hdr <- factory$create("{urn:shipping}Header", Carrier = "UPS")
+#' attr(ship_hdr, "soap_ns")
+#' unlink(tmp)
 #'
 #' @export
 Factory <- R6::R6Class(
@@ -21,29 +67,34 @@ Factory <- R6::R6Class(
 
     #' @description
     #' Create a new object of a given type.
-    #' @param type_name The name of the type to create.
-    #' @param ... Named arguments to initialize the object fields.
-    #' @return A list representing the object, or NA/default for simple type.
-    create = function(type_name, ...) {
+    #' @param type_name The name of the type to create (bare local name when unique,
+    #'   expanded QName \code{"{namespace}localName"}, or prefixed \code{"prefix:localName"}).
+    #' @param ... Named arguments to initialize the object fields (or value for simple types).
+    #' @param ns Optional target namespace URI to disambiguate colliding type names.
+    #' @return A list representing the object (with \code{soap_type} and \code{soap_ns}
+    #'   attributes), or converted scalar/default for simple types.
+    create = function(type_name, ..., ns = NULL) {
       args <- list(...)
 
       # Handle standard XSD types if requested directly
-      if (grepl("^xsd:", type_name)) {
+      if (soap_is_nonempty_scalar(type_name) && (grepl("^xsd:", type_name) || identical(ns, soap_xsd_ns_uri()))) {
         return(self$convert_builtin_type(NA, type_name))
       }
 
-      if (is.null(self$types[[type_name]])) {
-        stop(paste("Type not found:", type_name))
-      }
-
-      type_def <- self$types[[type_name]]
+      cand <- soap_resolve_candidate(
+        type_name,
+        ns = ns,
+        schema = self$types,
+        domain = "types_first",
+        error_on_missing = TRUE,
+        error_on_ambiguous = TRUE,
+        call_hint = "factory$create"
+      )
+      type_def <- cand$def
+      local_name <- cand$local
+      type_ns <- cand$ns
 
       if (type_def$kind == "simple") {
-        # Check if we have a default value in the definition
-        # (rare for simpleType defs themselves, usually on element/attr)
-        # But for Enums (restrictions), we might just return NA or the first allowed value?
-        # Returning NA is safer to indicate "not set".
-        # We can use convert_builtin_type to get the NA of correct type (e.g. integer)
         base <- type_def$base %||% "xsd:string"
 
         val <- if (length(args) > 0) args[[1]] else NA
@@ -54,6 +105,13 @@ Factory <- R6::R6Class(
       }
 
       if (type_def$kind == "element") {
+        elem_target <- soap_first_nonempty(type_def$type_qname, type_def$type)
+        if (soap_is_nonempty_scalar(elem_target)) {
+          target_cand <- soap_resolve_candidate(elem_target, schema = self$types, domain = "types_first")
+          if (!is.null(target_cand) && !identical(target_cand$key, cand$key)) {
+            return(do.call(self$create, c(list(type_name = target_cand$key), args)))
+          }
+        }
         arg_name <- type_def$name
         val <- if (length(args) > 0) args[[1]] else NA
         if (!is.null(names(args)) && !is.null(args[[arg_name]])) {
@@ -72,11 +130,8 @@ Factory <- R6::R6Class(
         if (!is.null(args[[attr_name]])) {
           obj[[attr_name]] <- args[[attr_name]]
         } else {
-          # Check default
-          # Use 'default' or 'fixed' attribute from XSD? WSDLParser might name it 'default'.
           default_val <- attr_def$default
           if (!is.null(default_val)) {
-            # Convert default string to proper type
             obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
           } else {
             obj[[attr_name]] <- NA
@@ -92,7 +147,6 @@ Factory <- R6::R6Class(
         if (!is.null(args[[elem_name]])) {
           obj[[elem_name]] <- args[[elem_name]]
         } else {
-          # Check default
           default_val <- elem_def$default
 
           if (!is.null(default_val)) {
@@ -117,9 +171,12 @@ Factory <- R6::R6Class(
         }
       }
 
-      # Add class and type attribute
+      # Add class and type attributes
       class(obj) <- c("soap_object", "list")
-      attr(obj, "soap_type") <- type_name
+      attr(obj, "soap_type") <- local_name
+      if (soap_is_nonempty_scalar(type_ns)) {
+        attr(obj, "soap_ns") <- type_ns
+      }
       attr(obj, "soap_attrs") <- names(type_def$attributes)
       if (isTRUE(type_def$simple_content)) {
         attr(obj, "soap_simple_content") <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
@@ -132,30 +189,32 @@ Factory <- R6::R6Class(
     #' Convert a list to a SOAP object of a given type.
     #' @param data The list to convert.
     #' @param type_name The target type name.
+    #' @param ns Optional namespace URI to disambiguate colliding type names.
     #' @return The converted soap_object.
-    from_list = function(data, type_name) {
-      if (is.null(self$types[[type_name]])) {
-        stop(paste("Type not found:", type_name))
-      }
-
-      type_def <- self$types[[type_name]]
+    from_list = function(data, type_name, ns = NULL) {
+      cand <- soap_resolve_candidate(
+        type_name,
+        ns = ns,
+        schema = self$types,
+        domain = "types_first",
+        error_on_missing = TRUE,
+        error_on_ambiguous = TRUE,
+        call_hint = "factory$from_list"
+      )
+      type_def <- cand$def
+      local_name <- cand$local
+      type_ns <- cand$ns
 
       if (type_def$kind == "simple") {
-        # Assuming data is a scalar, just convert
         base <- type_def$base %||% "xsd:string"
         return(self$convert_builtin_type(data, base))
       }
 
       obj <- data
 
-      # Ensure all defined fields exist (fill with defaults/NA if missing)
-      # Or should we trust the input list?
-      # A safe "cast" should probably ensure structure matches.
-
       # 1. Attributes
       for (attr_name in names(type_def$attributes)) {
         if (is.null(obj[[attr_name]])) {
-          # Check default
           attr_def <- type_def$attributes[[attr_name]]
           default_val <- attr_def$default
           if (!is.null(default_val)) {
@@ -191,7 +250,10 @@ Factory <- R6::R6Class(
       }
 
       class(obj) <- c("soap_object", "list")
-      attr(obj, "soap_type") <- type_name
+      attr(obj, "soap_type") <- local_name
+      if (soap_is_nonempty_scalar(type_ns)) {
+        attr(obj, "soap_ns") <- type_ns
+      }
       attr(obj, "soap_attrs") <- names(type_def$attributes)
 
       return(obj)
@@ -199,30 +261,40 @@ Factory <- R6::R6Class(
 
     #' @description
     #' Get a list of available type names.
+    #' @param qualified Logical; if \code{TRUE}, return expanded QNames
+    #'   (\code{"{namespace}localName"}) from the schema registry.
     #' @return Character vector of type names.
-    get_type_names = function() {
+    get_type_names = function(qualified = FALSE) {
+      if (isTRUE(qualified)) {
+        cands <- soap_collect_candidates(soap_as_registry(self$types))
+        return(unique(vapply(cands, `[[`, character(1), "key")))
+      }
       return(names(self$types))
     },
 
     #' @description
     #' Deserialize an XML node into an R object.
     #' @param node The xml_node to deserialize.
-    #' @param type_name The expected type name.
+    #' @param type_name The expected type name (or expanded QName).
+    #' @param ns Optional namespace URI to disambiguate colliding type names.
     #' @return The deserialized R object.
-    deserialize = function(node, type_name) {
+    deserialize = function(node, type_name, ns = NULL) {
+      target <- if (soap_is_nonempty_scalar(ns)) soap_format_qname(type_name, ns) else type_name
       soap_deserialize(
         node = node,
-        type_name = type_name,
+        type_name = target,
         schema = self$types,
         instantiate_complex = function(t_name, obj) {
-          if (!is.null(self$types[[t_name]]) && self$types[[t_name]]$kind == "complex") {
-            return(do.call(self$create, c(list(type_name = t_name), obj)))
+          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
+          if (!is.null(cand) && identical(cand$def$kind, "complex")) {
+            return(do.call(self$create, c(list(type_name = cand$key), obj)))
           }
           NULL
         },
         instantiate_leaf = function(t_name, converted) {
-          if (!is.null(self$types[[t_name]])) {
-            return(do.call(self$create, list(type_name = t_name, converted)))
+          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
+          if (!is.null(cand)) {
+            return(do.call(self$create, list(type_name = cand$key, converted)))
           }
           NULL
         }
@@ -233,20 +305,24 @@ Factory <- R6::R6Class(
     #' Dynamically deserialize unknown structures
     #' @param node The xml node
     #' @param type_name The requested type name
-    deserialize_dynamic = function(node, type_name) {
+    #' @param ns Optional namespace URI to disambiguate colliding type names.
+    deserialize_dynamic = function(node, type_name, ns = NULL) {
+      target <- if (soap_is_nonempty_scalar(ns)) soap_format_qname(type_name, ns) else type_name
       soap_deserialize_dynamic(
         node = node,
-        type_name = type_name,
+        type_name = target,
         schema = self$types,
         instantiate_complex = function(t_name, obj) {
-          if (!is.null(self$types[[t_name]]) && self$types[[t_name]]$kind == "complex") {
-            return(do.call(self$create, c(list(type_name = t_name), obj)))
+          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
+          if (!is.null(cand) && identical(cand$def$kind, "complex")) {
+            return(do.call(self$create, c(list(type_name = cand$key), obj)))
           }
           NULL
         },
         instantiate_leaf = function(t_name, converted) {
-          if (!is.null(self$types[[t_name]])) {
-            return(do.call(self$create, list(type_name = t_name, converted)))
+          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
+          if (!is.null(cand)) {
+            return(do.call(self$create, list(type_name = cand$key, converted)))
           }
           NULL
         }
@@ -273,10 +349,11 @@ Factory <- R6::R6Class(
 
     #' @description
     #' Describe a WSDL schema type.
-    #' @param name Type name to inspect.
+    #' @param name Type name to inspect (local name, \code{"{ns}local"}, or \code{"prefix:local"}).
+    #' @param ns Optional namespace URI to disambiguate colliding type names.
     #' @return Invisibly returns the type definition list.
-    describe_type = function(name) {
-      soap_describe_type(name, self$types)
+    describe_type = function(name, ns = NULL) {
+      soap_describe_type(name, self$types, ns = ns)
     }
   )
 )

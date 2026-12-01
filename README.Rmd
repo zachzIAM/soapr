@@ -27,7 +27,7 @@ knitr::opts_chunk$set(
 
 - **Static Client Generation (`soap_generate()` / `Generator`)**: Generates standalone R packages (`httr2`, `xml2`, `R6`, `bit64` only) with `Client` and `TypeFactory` R6 classes, Roxygen documentation, `NAMESPACE`, and `LICENSE`.
 - **Dynamic Runtime Client (`soap_client()` / `Service`)**: Connects to services directly from a WSDL path or URL for ad-hoc exploration and scripting.
-- **Comprehensive WSDL & XSD Support (`WSDLParser`)**: Parses multi-schema `<wsdl:types>`, resolves local and remote `<xsd:import>` / `<xsd:include>` chains with cycle protection, and supports recursive `<xsd:complexContent>` inheritance, `<xsd:simpleContent>`, `<xsd:sequence>` / `<xsd:choice>` / `<xsd:all>` compositors, and inline anonymous nested types.
+- **Comprehensive WSDL & XSD Support (`WSDLParser`)**: Parses multi-schema `<wsdl:types>` into a namespace-qualified QName registry (`{namespace}localName`) with separated `types` and global `elements`, resolves local and remote `<xsd:import>` / `<xsd:include>` chains with cycle protection, and supports `<xsd:complexContent>` inheritance, `<xsd:simpleContent>`, `<xsd:sequence>` / `<xsd:choice>` / `<xsd:all>`, and inline anonymous nested types.
 - **SOAP 1.1 & SOAP 1.2 Protocol Parity**: Automatically selects SOAP 1.1 (`http://schemas.xmlsoap.org/soap/envelope/`, `text/xml; charset=utf-8`, `SOAPAction`) or SOAP 1.2 (`http://www.w3.org/2003/05/soap-envelope`, `application/soap+xml; charset=utf-8; action="..."`) per port binding and parses SOAP 1.1 / 1.2 faults uniformly across dynamic and static clients.
 - **Type Safety & XSD Conversion**: Typed constructors, `match.arg()` validation for enums, `xsd:date` (`Date`), UTC `xsd:dateTime` (`POSIXct` with timezone offset normalization), `xsd:long` (`bit64::integer64`), `xsd:boolean`, and namespace-compliant `elementFormDefault` / `attributeFormDefault` serialization.
 - **WS-Security & Mockable `httr2` Transports**: Built-in `wsse_username_token()` / `wsse_timestamp()` helpers (`WSSecurity`), `config` request modifiers (timeouts, retries, TLS, auth), and injectable `httr2` transport hooks for offline unit testing.
@@ -141,6 +141,21 @@ order <- client$types$Order(
 client$CreateOrder(Order = order)
 ```
 
+### Multi-Namespace WSDLs & Colliding Type Disambiguation
+
+When imported schemas define identically named types in different namespaces (such as `billing:Header` vs. `shipping:Header`), unambiguous types keep bare names (`"Order"`) while colliding names can be inspected (`print(svc$factory)`, `svc$describe_type()`) and targeted explicitly:
+
+```r
+# Dynamic client: disambiguate via ns =, "{ns}local", or "prefix:local"
+bill_hdr <- svc$factory$create("Header", ns = "urn:example:billing", InvoiceId = "INV-1")
+ship_hdr <- svc$factory$create("{urn:example:shipping}Header", Carrier = "DHL")
+
+# Static generated client: unambiguous bare names + deterministic prefixed constructors
+s_order <- client$types$Order(Billing = client$types$bill_Header(InvoiceId = "INV-1"))
+```
+
+See `vignette("multi-namespace", package = "soapr")` for a complete walkthrough including `parser$get_schema_registry()`, element-vs-type separation, `output_element` response matching, and cross-namespace `xsi:type` polymorphism.
+
 ### Authentication (WS-Security)
 
 Attach a `UsernameToken` (`PasswordText` or OASIS `PasswordDigest` with `Nonce`, `Created`, and optional `wsu:Timestamp`) SOAP header to either a dynamic client or a generated static client using `wsse_username_token()` and `wsse_timestamp()` (or `WSSecurity$new()`):
@@ -221,6 +236,7 @@ svc$client$transport <- function(req) {
 
 - **Package documentation site**: [https://zachziam.github.io/soapr/](https://zachziam.github.io/soapr/)
 - **Getting Started vignette**: [Online article](https://zachziam.github.io/soapr/articles/getting-started.html) | [vignettes/getting-started.Rmd](vignettes/getting-started.Rmd)
+- **Multi-Namespace WSDLs vignette**: [Online article](https://zachziam.github.io/soapr/articles/multi-namespace.html) | [vignettes/multi-namespace.Rmd](vignettes/multi-namespace.Rmd)
 - **Release notes**: [NEWS.md](NEWS.md)
 - **Development workflow**: See [AGENTS.md](AGENTS.md) for branch naming, Conventional Commits, dynamic/static parity rules, and pre-PR checks (`roxygen2::roxygenise()`, `testthat::test_local()`, `lintr::lint_package()`, and `rcmdcheck::rcmdcheck()`).
 

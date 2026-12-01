@@ -153,7 +153,8 @@ Client <- R6::R6Class(
 
       body <- xml2::xml_add_child(envelope, "soap:Body")
       schema <- get_schema()
-      op_input_type <- schema[[input_element]]
+      op_input_key <- soap_first_nonempty(op_meta$input_element_qname, input_element)
+      op_input_type <- soap_lookup_op_element_type(schema, op_input_key, fallback_name = input_element)
       op_tns <- if (
         !is.null(op_input_type$target_namespace) &&
           length(op_input_type$target_namespace) == 1L &&
@@ -203,7 +204,8 @@ Client <- R6::R6Class(
 
       handle_fault(response)
       content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response)
-      extract_response_object(content, schema, self$types)
+      out_elem <- soap_first_nonempty(op_meta$output_element_qname, op_meta$output_element)
+      extract_response_object(content, schema, self$types, output_element = out_elem)
     }
   )
 )

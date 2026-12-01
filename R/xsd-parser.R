@@ -1,16 +1,49 @@
-xsd_parse_attribute_list <- function(owner_node, schema_ns) {
+xsd_resolve_attr_qname <- function(node, attr_name, schema_ns = NULL, owner_tns = NULL, schemas = NULL) {
+  raw_val <- xml2::xml_attr(node, attr_name)
+  q <- soap_resolve_xml_qname(raw_val, node = node, schema_ns = schema_ns)
+  if (is.null(q)) {
+    return(NULL)
+  }
+  if (
+    !isTRUE(q$is_expanded) &&
+      is.null(q$prefix) &&
+      is.null(q$ns) &&
+      soap_is_nonempty_scalar(owner_tns) &&
+      !is.null(schemas) &&
+      !(q$local %in% soap_builtin_xsd_types())
+  ) {
+    found <- xsd_find_schema_definition(schemas, "complexType", q$local, target_ns = owner_tns) %||%
+      xsd_find_schema_definition(schemas, "simpleType", q$local, target_ns = owner_tns) %||%
+      xsd_find_schema_definition(schemas, "element", q$local, target_ns = owner_tns)
+    if (!is.null(found)) {
+      q$ns <- as.character(owner_tns)
+      q$qname <- soap_format_qname(q$local, q$ns)
+    }
+  }
+  q
+}
+
+xsd_parse_attribute_list <- function(owner_node, schema_ns, owner_tns = NULL, schemas = NULL) {
   attrs <- xml2::xml_find_all(owner_node, "./xsd:attribute", schema_ns)
   attr_defs <- list()
   for (a in attrs) {
     name <- xml2::xml_attr(a, "name")
     if (!is.na(name)) {
-      attr_defs[[name]] <- list(
+      tq <- xsd_resolve_attr_qname(a, "type", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+      adef <- list(
         name = name,
-        type = wsdl_strip_ns(xml2::xml_attr(a, "type")),
+        type = if (!is.null(tq)) tq$local else NA_character_,
         use = xml2::xml_attr(a, "use"),
         default = xml2::xml_attr(a, "default"),
         documentation = wsdl_parse_documentation(a, schema_ns = schema_ns)
       )
+      if (!is.null(tq) && soap_is_nonempty_scalar(tq$qname)) {
+        adef$type_qname <- tq$qname
+      }
+      if (!is.null(tq) && soap_is_nonempty_scalar(tq$ns)) {
+        adef$type_ns <- tq$ns
+      }
+      attr_defs[[name]] <- adef
     }
   }
   attr_defs
@@ -44,9 +77,15 @@ xsd_collect_compositor_elems <- function(container, in_choice = FALSE, inherited
   items
 }
 
-xsd_parse_simple_type <- function(node, schema_ns, schema_meta = NULL) {
+xsd_parse_simple_type <- function(node, schema_ns, schema_meta = NULL, schemas = NULL) {
+  owner_tns <- xsd_non_empty_scalar(schema_meta$target_namespace)
   restriction <- xml2::xml_find_first(node, "./xsd:restriction", schema_ns)
-  base <- wsdl_strip_ns(xml2::xml_attr(restriction, "base"))
+  bq <- if (!is_xml_missing(restriction)) {
+    xsd_resolve_attr_qname(restriction, "base", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+  } else {
+    NULL
+  }
+  base <- if (!is.null(bq)) bq$local else NA_character_
 
   enums <- xml2::xml_find_all(restriction, "./xsd:enumeration", schema_ns)
   values <- xml2::xml_attr(enums, "value")
@@ -56,7 +95,12 @@ xsd_parse_simple_type <- function(node, schema_ns, schema_meta = NULL) {
     base = base,
     values = values
   )
-  owner_tns <- xsd_non_empty_scalar(schema_meta$target_namespace)
+  if (!is.null(bq) && soap_is_nonempty_scalar(bq$qname)) {
+    res$base_qname <- bq$qname
+  }
+  if (!is.null(bq) && soap_is_nonempty_scalar(bq$ns)) {
+    res$base_ns <- bq$ns
+  }
   if (!is.null(owner_tns)) {
     res$target_namespace <- owner_tns
   }
@@ -81,14 +125,18 @@ xsd_parse_complex_type <- function(
     effective_name <- xml2::xml_attr(node, "name")
   }
   if (!is.na(effective_name) && nzchar(effective_name)) {
-    visited <- unique(c(visited, effective_name))
+    visited <- unique(c(visited, soap_format_qname(effective_name, owner_tns)))
   }
 
   attr_defs <- list()
   elem_defs <- list()
   is_simple_content <- FALSE
   simple_base <- NULL
+  simple_base_qname <- NULL
+  simple_base_ns <- NULL
   complex_base <- NULL
+  complex_base_qname <- NULL
+  complex_base_ns <- NULL
 
   # Check simpleContent (text value + attributes)
   sc_node <- xml2::xml_find_first(node, "./xsd:simpleContent/xsd:extension", schema_ns)
@@ -98,29 +146,34 @@ xsd_parse_complex_type <- function(
 
   if (!is_xml_missing(sc_node)) {
     is_simple_content <- TRUE
-    raw_base <- wsdl_strip_ns(xml2::xml_attr(sc_node, "base"))
-    simple_base <- if (!is.na(raw_base) && nzchar(raw_base)) raw_base else "string"
+    bq <- xsd_resolve_attr_qname(sc_node, "base", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+    simple_base <- if (!is.null(bq) && soap_is_nonempty_scalar(bq$local)) bq$local else "string"
+    simple_base_qname <- if (!is.null(bq) && soap_is_nonempty_scalar(bq$qname)) bq$qname else simple_base
+    simple_base_ns <- if (!is.null(bq)) bq$ns else NULL
 
-    if (!simple_base %in% visited) {
-      base_res <- xsd_find_complex_type(schemas, simple_base)
+    base_visit_key <- soap_format_qname(simple_base, simple_base_ns)
+    if (!base_visit_key %in% visited) {
+      base_res <- xsd_find_complex_type(schemas, simple_base, target_ns = simple_base_ns)
       if (!is.null(base_res)) {
         base_def <- xsd_parse_complex_type(
           base_res$node,
           schemas = schemas,
           schema_ns = base_res$ns,
           type_name = simple_base,
-          visited = c(visited, simple_base),
+          visited = c(visited, base_visit_key),
           nested_collector = nested_collector,
           schema_meta = base_res$schema_meta
         )
         attr_defs <- c(attr_defs, base_def$attributes)
         if (isTRUE(base_def$simple_content) && !is.null(base_def$base)) {
           simple_base <- base_def$base
+          simple_base_qname <- base_def$base_qname %||% simple_base
+          simple_base_ns <- base_def$base_ns
         }
       }
     }
 
-    own_attrs <- xsd_parse_attribute_list(sc_node, schema_ns)
+    own_attrs <- xsd_parse_attribute_list(sc_node, schema_ns, owner_tns = owner_tns, schemas = schemas)
     for (an in names(own_attrs)) {
       attr_defs[[an]] <- own_attrs[[an]]
     }
@@ -137,6 +190,8 @@ xsd_parse_complex_type <- function(
       value_field = value_field,
       documentation = doc
     )
+    if (soap_is_nonempty_scalar(simple_base_qname)) sc_res$base_qname <- simple_base_qname
+    if (soap_is_nonempty_scalar(simple_base_ns)) sc_res$base_ns <- simple_base_ns
     if (!is.null(owner_tns)) sc_res$target_namespace <- owner_tns
     if (!is.null(owner_efd)) sc_res$element_form_default <- owner_efd
     if (!is.null(owner_afd)) sc_res$attribute_form_default <- owner_afd
@@ -152,19 +207,24 @@ xsd_parse_complex_type <- function(
   content_owner <- if (!is_xml_missing(cc_node)) cc_node else node
 
   if (!is_xml_missing(cc_node)) {
-    base_name <- wsdl_strip_ns(xml2::xml_attr(cc_node, "base"))
-    if (!is.null(base_name) && !is.na(base_name) && nzchar(base_name)) {
+    bq <- xsd_resolve_attr_qname(cc_node, "base", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+    base_name <- if (!is.null(bq)) bq$local else NULL
+    base_ns <- if (!is.null(bq)) bq$ns else NULL
+    base_visit_key <- if (!is.null(bq)) bq$qname else NULL
+    if (soap_is_nonempty_scalar(base_name)) {
       complex_base <- base_name
+      complex_base_qname <- bq$qname
+      complex_base_ns <- base_ns
     }
-    if (!is.null(base_name) && !is.na(base_name) && nzchar(base_name) && !base_name %in% visited) {
-      base_res <- xsd_find_complex_type(schemas, base_name)
+    if (soap_is_nonempty_scalar(base_name) && !base_visit_key %in% visited) {
+      base_res <- xsd_find_complex_type(schemas, base_name, target_ns = base_ns)
       if (!is.null(base_res)) {
         base_def <- xsd_parse_complex_type(
           base_res$node,
           schemas = schemas,
           schema_ns = base_res$ns,
           type_name = base_name,
-          visited = c(visited, base_name),
+          visited = c(visited, base_visit_key),
           nested_collector = nested_collector,
           schema_meta = base_res$schema_meta
         )
@@ -177,13 +237,15 @@ xsd_parse_complex_type <- function(
         if (isTRUE(base_def$simple_content)) {
           is_simple_content <- TRUE
           simple_base <- base_def$base
+          simple_base_qname <- base_def$base_qname
+          simple_base_ns <- base_def$base_ns
         }
       }
     }
   }
 
   # Parse own attributes
-  own_attrs <- xsd_parse_attribute_list(content_owner, schema_ns)
+  own_attrs <- xsd_parse_attribute_list(content_owner, schema_ns, owner_tns = owner_tns, schemas = schemas)
   for (an in names(own_attrs)) {
     attr_defs[[an]] <- own_attrs[[an]]
   }
@@ -193,17 +255,27 @@ xsd_parse_complex_type <- function(
   for (item in elem_items) {
     e <- item$node
     name <- xml2::xml_attr(e, "name")
-    type <- wsdl_strip_ns(xml2::xml_attr(e, "type"))
+    tq <- xsd_resolve_attr_qname(e, "type", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+    type <- if (!is.null(tq)) tq$local else NA_character_
+    type_qname <- if (!is.null(tq)) tq$qname else NULL
+    type_ns <- if (!is.null(tq)) tq$ns else NULL
+    ref_qname <- NULL
     elem_is_ref <- FALSE
     elem_tns <- owner_tns
+    elem_efd <- owner_efd
     elem_nillable <- tolower(trimws(xml2::xml_attr(e, "nillable"))) %in% c("true", "1")
 
     if (is.na(name)) {
-      ref <- wsdl_strip_ns(xml2::xml_attr(e, "ref"))
-      if (!is.na(ref)) {
+      rq <- xsd_resolve_attr_qname(e, "ref", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+      if (!is.null(rq) && soap_is_nonempty_scalar(rq$local)) {
+        ref <- rq$local
         name <- ref
         elem_is_ref <- TRUE
-        resolved <- xsd_find_global_element(schemas, ref)
+        ref_qname <- rq$qname
+        if (soap_is_nonempty_scalar(rq$ns)) {
+          elem_tns <- rq$ns
+        }
+        resolved <- xsd_find_global_element(schemas, ref, target_ns = rq$ns)
 
         if (!is.null(resolved)) {
           global_elem <- resolved$node
@@ -215,19 +287,31 @@ xsd_parse_complex_type <- function(
           if (!elem_nillable) {
             elem_nillable <- tolower(trimws(xml2::xml_attr(global_elem, "nillable"))) %in% c("true", "1")
           }
-          ref_type <- wsdl_strip_ns(xml2::xml_attr(global_elem, "type"))
-          if (!is.na(ref_type)) {
-            type <- ref_type
+          rtq <- xsd_resolve_attr_qname(
+            global_elem,
+            "type",
+            schema_ns = global_ns,
+            owner_tns = res_tns,
+            schemas = schemas
+          )
+          if (!is.null(rtq) && soap_is_nonempty_scalar(rtq$local)) {
+            type <- rtq$local
+            type_qname <- rtq$qname
+            type_ns <- rtq$ns
           } else if (
             !is_xml_missing(xml2::xml_find_first(global_elem, "./xsd:complexType", global_ns)) ||
               !is_xml_missing(xml2::xml_find_first(global_elem, "./xsd:simpleType", global_ns))
           ) {
             type <- ref
+            type_qname <- soap_format_qname(ref, elem_tns)
+            type_ns <- elem_tns
           }
         }
 
         if (is.na(type)) {
           type <- ref
+          type_qname <- ref_qname
+          type_ns <- elem_tns
         }
       }
     } else if (is.na(type)) {
@@ -236,10 +320,13 @@ xsd_parse_complex_type <- function(
       } else {
         name
       }
+      nested_qname <- soap_format_qname(nested_prefix, owner_tns)
       inline_ct <- xml2::xml_find_first(e, "./xsd:complexType", schema_ns)
       inline_st <- xml2::xml_find_first(e, "./xsd:simpleType", schema_ns)
       if (!is_xml_missing(inline_ct)) {
         type <- nested_prefix
+        type_qname <- nested_qname
+        type_ns <- owner_tns
         nested_def <- xsd_parse_complex_type(
           inline_ct,
           schemas = schemas,
@@ -249,14 +336,25 @@ xsd_parse_complex_type <- function(
           nested_collector = nested_collector,
           schema_meta = schema_meta
         )
+        nested_def$name <- nested_prefix
+        nested_def$qname <- nested_qname
         if (!is.null(nested_collector)) {
-          nested_collector$types[[nested_prefix]] <- nested_def
+          nested_collector$types[[nested_qname]] <- nested_def
         }
       } else if (!is_xml_missing(inline_st)) {
         type <- nested_prefix
-        nested_st <- xsd_parse_simple_type(inline_st, schema_ns = schema_ns, schema_meta = schema_meta)
+        type_qname <- nested_qname
+        type_ns <- owner_tns
+        nested_st <- xsd_parse_simple_type(
+          inline_st,
+          schema_ns = schema_ns,
+          schema_meta = schema_meta,
+          schemas = schemas
+        )
+        nested_st$name <- nested_prefix
+        nested_st$qname <- nested_qname
         if (!is.null(nested_collector)) {
-          nested_collector$types[[nested_prefix]] <- nested_st
+          nested_collector$types[[nested_qname]] <- nested_st
         }
       }
     }
@@ -279,11 +377,23 @@ xsd_parse_complex_type <- function(
         nillable = elem_nillable,
         documentation = wsdl_parse_documentation(e, schema_ns = schema_ns)
       )
+      if (soap_is_nonempty_scalar(type_qname)) {
+        edef$type_qname <- type_qname
+      }
+      if (soap_is_nonempty_scalar(type_ns)) {
+        edef$type_ns <- type_ns
+      }
+      if (soap_is_nonempty_scalar(ref_qname)) {
+        edef$ref_qname <- ref_qname
+      }
       if (elem_is_ref) {
         edef$is_ref <- TRUE
       }
       if (!is.null(elem_tns)) {
         edef$target_namespace <- elem_tns
+      }
+      if (!is.null(elem_efd)) {
+        edef$element_form_default <- if (elem_is_ref) "qualified" else elem_efd
       }
       elem_defs[[name]] <- edef
     }
@@ -297,35 +407,51 @@ xsd_parse_complex_type <- function(
     documentation = doc
   )
   if (!is.null(complex_base)) res$base <- complex_base
+  if (soap_is_nonempty_scalar(complex_base_qname)) res$base_qname <- complex_base_qname
+  if (soap_is_nonempty_scalar(complex_base_ns)) res$base_ns <- complex_base_ns
   if (!is.null(owner_tns)) res$target_namespace <- owner_tns
   if (!is.null(owner_efd)) res$element_form_default <- owner_efd
   if (!is.null(owner_afd)) res$attribute_form_default <- owner_afd
   if (is_simple_content) {
     res$simple_content <- TRUE
     res$base <- simple_base
+    if (soap_is_nonempty_scalar(simple_base_qname)) res$base_qname <- simple_base_qname
+    if (soap_is_nonempty_scalar(simple_base_ns)) res$base_ns <- simple_base_ns
     res$value_field <- if ("value" %in% names(attr_defs)) ".value" else "value"
   }
   res
 }
 
-xsd_get_type_definitions <- function(schemas) {
+xsd_parse_schema_registry <- function(schemas, doc_ns = NULL) {
+  ns_info <- xsd_collect_namespace_map(schemas, doc_ns = doc_ns)
   if (length(schemas) == 0L) {
-    return(list())
+    return(structure(
+      list(
+        types = list(),
+        elements = list(),
+        namespaces = ns_info$namespaces,
+        prefix_collisions = ns_info$prefix_collisions
+      ),
+      class = "soapr_schema_registry"
+    ))
   }
 
-  types <- list()
+  reg_types <- list()
+  reg_elements <- list()
   nested_collector <- new.env(parent = emptyenv())
   nested_collector$types <- list()
 
   for (entry in schemas) {
     schema <- entry$node
     schema_ns <- entry$ns
+    owner_tns <- xsd_non_empty_scalar(entry$target_namespace)
 
     complex_types <- xml2::xml_find_all(schema, "./xsd:complexType", schema_ns)
     for (ct in complex_types) {
       name <- xml2::xml_attr(ct, "name")
       if (!is.na(name)) {
-        types[[name]] <- xsd_parse_complex_type(
+        qname <- soap_format_qname(name, owner_tns)
+        def <- xsd_parse_complex_type(
           ct,
           schemas = schemas,
           schema_ns = schema_ns,
@@ -333,6 +459,9 @@ xsd_get_type_definitions <- function(schemas) {
           nested_collector = nested_collector,
           schema_meta = entry
         )
+        def$name <- name
+        def$qname <- qname
+        reg_types[[qname]] <- def
       }
     }
 
@@ -340,7 +469,11 @@ xsd_get_type_definitions <- function(schemas) {
     for (st in simple_types) {
       name <- xml2::xml_attr(st, "name")
       if (!is.na(name)) {
-        types[[name]] <- xsd_parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry)
+        qname <- soap_format_qname(name, owner_tns)
+        def <- xsd_parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry, schemas = schemas)
+        def$name <- name
+        def$qname <- qname
+        reg_types[[qname]] <- def
       }
     }
 
@@ -350,9 +483,10 @@ xsd_get_type_definitions <- function(schemas) {
       if (is.na(name)) {
         next
       }
+      qname <- soap_format_qname(name, owner_tns)
       ct <- xml2::xml_find_first(el, "./xsd:complexType", schema_ns)
       if (!is_xml_missing(ct)) {
-        types[[name]] <- xsd_parse_complex_type(
+        def <- xsd_parse_complex_type(
           ct,
           schemas = schemas,
           schema_ns = schema_ns,
@@ -360,36 +494,94 @@ xsd_get_type_definitions <- function(schemas) {
           nested_collector = nested_collector,
           schema_meta = entry
         )
+        def$name <- name
+        def$qname <- qname
+        def$is_element <- TRUE
+        reg_elements[[qname]] <- def
       } else {
         st <- xml2::xml_find_first(el, "./xsd:simpleType", schema_ns)
         if (!is_xml_missing(st)) {
-          types[[name]] <- xsd_parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry)
+          def <- xsd_parse_simple_type(st, schema_ns = schema_ns, schema_meta = entry, schemas = schemas)
+          def$name <- name
+          def$qname <- qname
+          def$is_element <- TRUE
+          reg_elements[[qname]] <- def
         } else {
-          type_attr <- wsdl_strip_ns(xml2::xml_attr(el, "type"))
-          if (!is.na(type_attr)) {
+          tq <- xsd_resolve_attr_qname(el, "type", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)
+          if (!is.null(tq) && soap_is_nonempty_scalar(tq$local)) {
             el_def <- list(
               kind = "element",
               name = name,
-              type = type_attr,
+              qname = qname,
+              type = tq$local,
               nillable = tolower(trimws(xml2::xml_attr(el, "nillable"))) %in% c("true", "1"),
               documentation = wsdl_parse_documentation(el, schema_ns = schema_ns)
             )
-            owner_tns <- xsd_non_empty_scalar(entry$target_namespace)
+            if (soap_is_nonempty_scalar(tq$qname)) {
+              el_def$type_qname <- tq$qname
+            }
+            if (soap_is_nonempty_scalar(tq$ns)) {
+              el_def$type_ns <- tq$ns
+            }
             if (!is.null(owner_tns)) {
               el_def$target_namespace <- owner_tns
             }
-            types[[name]] <- el_def
+            reg_elements[[qname]] <- el_def
           }
         }
       }
     }
   }
 
-  for (nested_name in names(nested_collector$types)) {
-    if (is.null(types[[nested_name]])) {
-      types[[nested_name]] <- nested_collector$types[[nested_name]]
+  for (nested_qname in names(nested_collector$types)) {
+    if (is.null(reg_types[[nested_qname]])) {
+      reg_types[[nested_qname]] <- nested_collector$types[[nested_qname]]
     }
   }
 
-  types
+  structure(
+    list(
+      types = reg_types,
+      elements = reg_elements,
+      namespaces = ns_info$namespaces,
+      prefix_collisions = ns_info$prefix_collisions
+    ),
+    class = "soapr_schema_registry"
+  )
+}
+
+xsd_get_type_definitions <- function(schemas, doc_ns = NULL) {
+  if (length(schemas) == 0L) {
+    return(list())
+  }
+
+  registry <- xsd_parse_schema_registry(schemas, doc_ns = doc_ns)
+  cands <- soap_collect_candidates(registry, prefer_elements = FALSE)
+  if (length(cands) == 0L) {
+    flat <- list()
+    attr(flat, "soapr_registry") <- registry
+    return(flat)
+  }
+
+  # Deduplicate candidates sharing identical key (same QName in both types & elements -> keep type)
+  deduped <- list()
+  seen_keys <- character(0)
+  for (c in cands) {
+    if (!c$key %in% seen_keys) {
+      seen_keys <- c(seen_keys, c$key)
+      deduped[[length(deduped) + 1L]] <- c
+    }
+  }
+
+  local_names <- vapply(deduped, function(c) c$local, character(1))
+  local_counts <- table(local_names)
+
+  flat <- list()
+  for (c in deduped) {
+    key_out <- if (local_counts[[c$local]] == 1L) c$local else c$key
+    flat[[key_out]] <- c$def
+  }
+
+  attr(flat, "soapr_registry") <- registry
+  flat
 }
