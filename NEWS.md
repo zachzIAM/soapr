@@ -1,3 +1,8 @@
+# soapr 1.5.0 (2026-12-01)
+
+### Features
+- polish public API entrypoints, DRY generated client.R with identifier sanitization, and harden dynamic Client validation (#67) (6c6cbdb)
+
 # soapr 1.4.2 (2026-12-01)
 
 ### Bug Fixes
