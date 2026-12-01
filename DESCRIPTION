@@ -19,7 +19,8 @@ Imports:
     roxygen2,
     purrr,
     tools,
-    openssl
+    openssl,
+    utils
 Suggests:
     testthat (>= 3.0.0),
     knitr,
