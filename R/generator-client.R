@@ -203,11 +203,6 @@ gen_build_client_view_model <- function(wsdl) {
   all_ops <- gen_collect_all_operations(wsdl)
   types <- wsdl$get_type_definitions()
   tns <- wsdl$get_target_namespace()
-  services_meta <- wsdl$get_services()
-  services_meta_dump <- paste(
-    trimws(utils::capture.output(dput(services_meta))),
-    collapse = "\n      "
-  )
 
   op_list <- purrr::imap(all_ops, function(op, name) {
     doc <- op$documentation %||% paste("Call operation", name)
@@ -235,7 +230,6 @@ gen_build_client_view_model <- function(wsdl) {
   list(
     operations = op_list,
     has_operations = length(op_list) > 0L,
-    services_meta = services_meta_dump,
     tns = gen_escape_r_string(tns)
   )
 }

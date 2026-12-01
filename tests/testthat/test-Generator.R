@@ -369,3 +369,42 @@ test_that("soap_generate() accepts WSDLParser instances and validates optional a
     "must be named"
   )
 })
+
+test_that("Generator stores schema and service metadata in R/sysdata.rda without dput() dumps", {
+  skip_if_not_installed("pkgload")
+  fixture_wsdl <- test_path("testdata", "valid_wsdls", "CountryInfoService.xml")
+  skip_if_not(file.exists(fixture_wsdl), "Local CountryInfoService.xml fixture not found")
+
+  work_dir <- tempfile("soapr_sysdata_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  parser <- WSDLParser$new(fixture_wsdl)
+  pkg_name <- "SysdataTestPkg"
+  pkg_dir <- soap_generate(parser, work_dir, pkg_name)
+
+  sysdata_path <- file.path(pkg_dir, "R", "sysdata.rda")
+  expect_true(file.exists(sysdata_path))
+
+  loaded_env <- new.env(parent = emptyenv())
+  loaded_names <- load(sysdata_path, envir = loaded_env)
+  expect_setequal(loaded_names, c(".soapr_schema", ".soapr_services_meta"))
+  expect_identical(loaded_env$.soapr_schema, parser$get_type_definitions())
+  expect_identical(loaded_env$.soapr_services_meta, parser$get_services())
+
+  schema_code <- paste(readLines(file.path(pkg_dir, "R", "schema.R"), warn = FALSE), collapse = "\n")
+  client_code <- paste(readLines(file.path(pkg_dir, "R", "client.R"), warn = FALSE), collapse = "\n")
+  expect_match(schema_code, "\\.soapr_schema")
+  expect_false(grepl("structure\\(list\\(", schema_code))
+  expect_match(client_code, "services_meta <- \\.soapr_services_meta")
+  expect_false(grepl("list\\(CountryInfoService =", client_code))
+
+  pkgload::load_all(pkg_dir, quiet = TRUE)
+  on.exit(try(pkgload::unload(pkg_name), silent = TRUE), add = TRUE, after = FALSE)
+  ns_env <- asNamespace(pkg_name)
+
+  expect_identical(ns_env$get_schema(), parser$get_type_definitions())
+  client <- ns_env$new_client()
+  expect_identical(client$service_name, "CountryInfoService")
+  expect_true(length(client$port_def$operations) > 15L)
+})
