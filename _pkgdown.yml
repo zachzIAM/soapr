@@ -10,10 +10,11 @@ home:
     web services dynamically over httr2.
 
 articles:
-  - title: Get Started
+  - title: Guides & Articles
     navbar: ~
     contents:
       - getting-started
+      - multi-namespace
 
 reference:
   - title: Static Package Generator

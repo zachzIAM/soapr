@@ -1,6 +1,16 @@
 #' Client Class
 #'
-#' Handles SOAP requests.
+#' Executes SOAP 1.1 and SOAP 1.2 operations for a selected port, serializing
+#' typed \code{soap_object} or nested list arguments and deserializing responses
+#' using the operation's declared \code{output_element} QName (falling back to
+#' body-child matching when absent).
+#'
+#' @examples
+#' \dontrun{
+#' svc <- soap_client("orders.wsdl")
+#' bill_hdr <- svc$factory$create("Header", ns = "urn:billing", InvoiceId = "INV-1")
+#' res <- svc$client$SubmitOrder(Billing = bill_hdr)
+#' }
 #'
 #' @export
 Client <- R6::R6Class(
@@ -146,7 +156,8 @@ Client <- R6::R6Class(
       # Reuse parsed type definitions cached on self$factory$types instead of
       # reparsing the WSDL schema on every argument.
       types <- self$factory$types
-      op_input_type <- types[[input_elem]]
+      op_input_key <- soap_first_nonempty(op$input_element_qname, input_elem)
+      op_input_type <- soap_lookup_op_element_type(types, op_input_key, fallback_name = input_elem)
 
       op_tns <- if (
         !is.null(op_input_type$target_namespace) &&
@@ -192,7 +203,9 @@ Client <- R6::R6Class(
 
       for (arg_name in names(args)) {
         arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
-        coerce_type <- if (!is.null(arg_elem_def$type) && nzchar(arg_elem_def$type)) {
+        coerce_type <- if (!is.null(arg_elem_def$type_qname) && nzchar(arg_elem_def$type_qname)) {
+          arg_elem_def$type_qname
+        } else if (!is.null(arg_elem_def$type) && nzchar(arg_elem_def$type)) {
           arg_elem_def$type
         } else {
           arg_name
@@ -200,17 +213,22 @@ Client <- R6::R6Class(
         args[[arg_name]] <- private$coerce_list_arg(args[[arg_name]], coerce_type, elem_def = arg_elem_def)
 
         # Validate enums against cached schema type definitions.
-        # Prefer the operation input element's declared type, falling back to a top-level type matching arg_name.
-        enum_type_def <- if (
+        # Prefer the operation input element's declared QName type, falling back to a top-level type matching arg_name.
+        enum_cand <- if (
           !is.null(arg_elem_def$type) &&
             length(arg_elem_def$type) == 1L &&
             !is.na(arg_elem_def$type) &&
             nzchar(arg_elem_def$type)
         ) {
-          types[[arg_elem_def$type]]
+          soap_resolve_candidate(
+            soap_first_nonempty(arg_elem_def$type_qname, arg_elem_def$type),
+            schema = types,
+            domain = "types_first"
+          )
         } else {
-          types[[arg_name]]
+          soap_resolve_candidate(arg_name, schema = types, domain = "types_first")
         }
+        enum_type_def <- if (!is.null(enum_cand)) enum_cand$def else NULL
 
         if (
           !is.null(enum_type_def) &&
@@ -291,7 +309,8 @@ Client <- R6::R6Class(
       soap_extract_response_object(
         content = content,
         schema = self$factory$types,
-        deserialize_fn = function(node, type_name) self$factory$deserialize(node, type_name)
+        deserialize_fn = function(node, type_name) self$factory$deserialize(node, type_name),
+        output_element = soap_first_nonempty(op$output_element_qname, op$output_element)
       )
     },
     #' @description
@@ -336,15 +355,17 @@ Client <- R6::R6Class(
       visited <- character(0)
       while (!is.null(cur) && length(cur) == 1L && !is.na(cur) && nzchar(cur) && !cur %in% visited) {
         visited <- c(visited, cur)
-        tdef <- types[[cur]]
-        if (is.null(tdef)) {
+        cand <- soap_resolve_candidate(cur, schema = types, domain = "types_first")
+        if (is.null(cand)) {
           return(NULL)
         }
+        tdef <- cand$def
         if (identical(tdef$kind, "complex")) {
-          return(cur)
+          return(cand$key)
         }
-        if (identical(tdef$kind, "element") && !is.null(tdef$type) && nzchar(tdef$type)) {
-          cur <- tdef$type
+        next_target <- soap_first_nonempty(tdef$type_qname, tdef$type)
+        if (identical(tdef$kind, "element") && soap_is_nonempty_scalar(next_target)) {
+          cur <- next_target
         } else {
           return(NULL)
         }
@@ -371,14 +392,16 @@ Client <- R6::R6Class(
         return(lapply(val, function(item) private$coerce_list_arg(item, resolved_type)))
       }
 
-      tdef <- self$factory$types[[resolved_type]]
+      resolved_cand <- soap_resolve_candidate(resolved_type, schema = self$factory$types, domain = "types_first")
+      tdef <- if (!is.null(resolved_cand)) resolved_cand$def else NULL
       if (!is.null(tdef$elements)) {
         for (field_name in intersect(names(val), names(tdef$elements))) {
           field_def <- tdef$elements[[field_name]]
-          if (!is.null(field_def$type) && nzchar(field_def$type)) {
+          field_target <- soap_first_nonempty(field_def$type_qname, field_def$type)
+          if (soap_is_nonempty_scalar(field_target)) {
             val[[field_name]] <- private$coerce_list_arg(
               val[[field_name]],
-              field_def$type,
+              field_target,
               elem_def = field_def
             )
           }

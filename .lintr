@@ -8,6 +8,7 @@ exclusions: list(
     "R/cpp11.R",
     "inst/templates/runtime/runtime-deserialize.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-faults.R" = list(object_usage_linter = Inf),
+    "inst/templates/runtime/runtime-print.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-types.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-xml.R" = list(object_usage_linter = Inf)
   )

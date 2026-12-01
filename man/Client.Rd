@@ -9,7 +9,18 @@ Client Class
 Client Class
 }
 \details{
-Handles SOAP requests.
+Executes SOAP 1.1 and SOAP 1.2 operations for a selected port, serializing
+typed \code{soap_object} or nested list arguments and deserializing responses
+using the operation's declared \code{output_element} QName (falling back to
+body-child matching when absent).
+}
+\examples{
+\dontrun{
+svc <- soap_client("orders.wsdl")
+bill_hdr <- svc$factory$create("Header", ns = "urn:billing", InvoiceId = "INV-1")
+res <- svc$client$SubmitOrder(Billing = bill_hdr)
+}
+
 }
 \section{Public fields}{
 \if{html}{\out{<div class="r6-fields">}}

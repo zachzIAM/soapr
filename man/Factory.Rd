@@ -9,7 +9,53 @@ Factory Class
 Factory Class
 }
 \details{
-Creates objects for SOAP requests.
+Creates and deserializes \code{soap_object} instances and converts R values
+according to parsed WSDL/XSD schemas.
+
+Unambiguous type names work directly with bare local names
+(\code{factory$create("Order", ...)}). When multiple namespaces define the same
+local name (such as \code{billing:Header} vs \code{shipping:Header}), pass
+\code{ns = "<uri>"}, expanded QName \code{"{<uri>}Header"}, or a unique WSDL
+prefix \code{"<prefix>:Header"}. Passing an ambiguous bare name throws an
+informative error listing all matching namespaces.
+}
+\examples{
+tmp <- tempfile(fileext = ".wsdl")
+writeLines(c(
+  '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+  '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+  '             xmlns:bill="urn:billing" xmlns:ship="urn:shipping"',
+  '             targetNamespace="urn:orders">',
+  '  <types>',
+  '    <xsd:schema targetNamespace="urn:billing">',
+  '      <xsd:complexType name="Header"><xsd:sequence>',
+  '        <xsd:element name="InvoiceId" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '    <xsd:schema targetNamespace="urn:shipping">',
+  '      <xsd:complexType name="Header"><xsd:sequence>',
+  '        <xsd:element name="Carrier" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '    <xsd:schema targetNamespace="urn:orders">',
+  '      <xsd:complexType name="Order"><xsd:sequence>',
+  '        <xsd:element name="Id" type="xsd:string"/>',
+  '      </xsd:sequence></xsd:complexType>',
+  '    </xsd:schema>',
+  '  </types>',
+  '</definitions>'
+), tmp)
+factory <- Factory$new(WSDLParser$new(tmp))
+
+# Unambiguous bare name
+order <- factory$create("Order", Id = "ORD-1")
+
+# Colliding names disambiguated by namespace, expanded QName, or prefix
+bill_hdr <- factory$create("Header", ns = "urn:billing", InvoiceId = "INV-1")
+ship_hdr <- factory$create("{urn:shipping}Header", Carrier = "UPS")
+attr(ship_hdr, "soap_ns")
+unlink(tmp)
+
 }
 \section{Public fields}{
 \if{html}{\out{<div class="r6-fields">}}
@@ -58,20 +104,24 @@ Initialize the Factory.
 \subsection{Method \code{create()}}{
 Create a new object of a given type.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$create(type_name, ...)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$create(type_name, ..., ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{type_name}}{The name of the type to create.}
+\item{\code{type_name}}{The name of the type to create (bare local name when unique,
+expanded QName \code{"{namespace}localName"}, or prefixed \code{"prefix:localName"}).}
 
-\item{\code{...}}{Named arguments to initialize the object fields.}
+\item{\code{...}}{Named arguments to initialize the object fields (or value for simple types).}
+
+\item{\code{ns}}{Optional target namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }
 \subsection{Returns}{
-A list representing the object, or NA/default for simple type.
+A list representing the object (with \code{soap_type} and \code{soap_ns}
+attributes), or converted scalar/default for simple types.
 }
 }
 \if{html}{\out{<hr>}}
@@ -80,7 +130,7 @@ A list representing the object, or NA/default for simple type.
 \subsection{Method \code{from_list()}}{
 Convert a list to a SOAP object of a given type.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$from_list(data, type_name)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$from_list(data, type_name, ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -89,6 +139,8 @@ Convert a list to a SOAP object of a given type.
 \item{\code{data}}{The list to convert.}
 
 \item{\code{type_name}}{The target type name.}
+
+\item{\code{ns}}{Optional namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }
@@ -102,9 +154,17 @@ The converted soap_object.
 \subsection{Method \code{get_type_names()}}{
 Get a list of available type names.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$get_type_names()}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$get_type_names(qualified = FALSE)}\if{html}{\out{</div>}}
 }
 
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{qualified}}{Logical; if \code{TRUE}, return expanded QNames
+(\code{"{namespace}localName"}) from the schema registry.}
+}
+\if{html}{\out{</div>}}
+}
 \subsection{Returns}{
 Character vector of type names.
 }
@@ -115,7 +175,7 @@ Character vector of type names.
 \subsection{Method \code{deserialize()}}{
 Deserialize an XML node into an R object.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$deserialize(node, type_name)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$deserialize(node, type_name, ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -123,7 +183,9 @@ Deserialize an XML node into an R object.
 \describe{
 \item{\code{node}}{The xml_node to deserialize.}
 
-\item{\code{type_name}}{The expected type name.}
+\item{\code{type_name}}{The expected type name (or expanded QName).}
+
+\item{\code{ns}}{Optional namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }
@@ -137,7 +199,7 @@ The deserialized R object.
 \subsection{Method \code{deserialize_dynamic()}}{
 Dynamically deserialize unknown structures
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$deserialize_dynamic(node, type_name)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$deserialize_dynamic(node, type_name, ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
@@ -146,6 +208,8 @@ Dynamically deserialize unknown structures
 \item{\code{node}}{The xml node}
 
 \item{\code{type_name}}{The requested type name}
+
+\item{\code{ns}}{Optional namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }
@@ -198,13 +262,15 @@ Invisibly returns \code{self}.
 \subsection{Method \code{describe_type()}}{
 Describe a WSDL schema type.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Factory$describe_type(name)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Factory$describe_type(name, ns = NULL)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
-\item{\code{name}}{Type name to inspect.}
+\item{\code{name}}{Type name to inspect (local name, \code{"{ns}local"}, or \code{"prefix:local"}).}
+
+\item{\code{ns}}{Optional namespace URI to disambiguate colliding type names.}
 }
 \if{html}{\out{</div>}}
 }

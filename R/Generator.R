@@ -1,6 +1,28 @@
 #' Generator Class
 #'
-#' Generates a static R package from a WSDL.
+#' Generates a standalone, Roxygen-documented R client package from a WSDL
+#' definition.
+#'
+#' @details
+#' Generated \code{TypeFactory} constructors preserve clean bare method names for
+#' unambiguous schema types (\code{client$types$Order(...)}) and assign
+#' deterministic prefix-qualified names (such as \code{bill_Header} vs
+#' \code{ship_Header}) when multiple namespaces define the same local name. Every
+#' generated \code{soap_object} retains its XML local name in \code{soap_type}
+#' and namespace URI in \code{soap_ns}, and generated operations match responses
+#' against the WSDL operation's declared \code{output_element}.
+#'
+#' @examples
+#' \dontrun{
+#' wsdl <- WSDLParser$new("orders.wsdl")
+#' gen <- Generator$new(wsdl)
+#' gen$generate_package(tempdir(), "ordersclient")
+#'
+#' # Inside generated package:
+#' # client <- ordersclient::new_client()
+#' # ord <- client$types$Order(Id = "ORD-1")
+#' # bill <- client$types$bill_Header(InvoiceId = "INV-1")
+#' }
 #'
 #' @export
 Generator <- R6::R6Class(
