@@ -240,12 +240,13 @@ res <- svc$client$SubmitOrder(
 res$OrderId
 res$SettledAmount
 res$Note
-class(res$Payment)
+attr(res$Payment, "soap_type")
+res$Payment
 res$Payment$Brand
 rawToChar(res$Receipt)
 ```
 
-Notice how `xsi:type="tns:CardPayment"` in the response deserializes directly into the `CardPayment` subclass, `<Note xsi:nil="true"/>` becomes `NA_character_`, and `<Receipt>T0s=</Receipt>` (`xsd:base64Binary`) decodes automatically to a `raw` vector.
+Notice how `xsi:type="tns:CardPayment"` in the response deserializes directly into a `CardPayment` `soap_object` (with `attr(res$Payment, "soap_type") == "CardPayment"`), `<Note xsi:nil="true"/>` becomes `NA_character_`, and `<Receipt>T0s=</Receipt>` (`xsd:base64Binary`) decodes automatically to a `raw` vector.
 
 ## 2. Static Package Generator (`Generator$new()`)
 
@@ -376,10 +377,11 @@ For convenience, `cache_dir = TRUE` caches under `tools::R_user_dir("soapr", whi
 ```{r wsdl-cache}
 cache_path <- file.path(work_dir, "wsdl_cache")
 remote_url <- "https://corp.example.com/orders?wsdl"
-fetches <- 0L
+cache_state <- new.env(parent = emptyenv())
+cache_state$fetches <- 0L
 
 wsdl_fetcher <- function(req) {
-  fetches <<- fetches + 1L
+  cache_state$fetches <- cache_state$fetches + 1L
   httr2::response(
     status_code = 200L,
     url = req$url,
@@ -413,7 +415,7 @@ p3 <- WSDLParser$new(
   force_refresh = TRUE
 )
 
-c(total_fetches = fetches, cached_files = length(list.files(cache_path)))
+c(total_fetches = cache_state$fetches, cached_files = length(list.files(cache_path)))
 ```
 
 For live enterprise endpoints you can pass `cache_dir = TRUE` directly through `Service$new()`:
