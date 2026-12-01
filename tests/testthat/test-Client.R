@@ -402,3 +402,203 @@ test_that("Client supports httr2 config hooks (function and list) and with_mocke
     }
   )
 })
+
+test_that("Client coerces plain-list arguments via arg_elem_def$type and rejects unknown arguments", {
+  wsdl_xml <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:tns="http://example.org/coercion" ',
+    'xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'targetNamespace="http://example.org/coercion">',
+    "<wsdl:types>",
+    '<xsd:schema targetNamespace="http://example.org/coercion" elementFormDefault="qualified">',
+    '<xsd:complexType name="LineItem">',
+    "<xsd:sequence>",
+    '<xsd:element name="Sku" type="xsd:string"/>',
+    '<xsd:element name="Qty" type="xsd:int"/>',
+    "</xsd:sequence>",
+    '<xsd:attribute name="promo" type="xsd:boolean"/>',
+    "</xsd:complexType>",
+    '<xsd:complexType name="OrderPayload">',
+    "<xsd:sequence>",
+    '<xsd:element name="OrderId" type="xsd:string"/>',
+    '<xsd:element name="Items" type="tns:LineItem" minOccurs="0" maxOccurs="unbounded"/>',
+    "</xsd:sequence>",
+    '<xsd:attribute name="version" type="xsd:int" use="required"/>',
+    "</xsd:complexType>",
+    '<xsd:element name="CreateOrder">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Payload" type="tns:OrderPayload"/>',
+    '<xsd:element name="DryRun" type="xsd:boolean" minOccurs="0"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    '<xsd:element name="CreateOrderResponse">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Ok" type="xsd:boolean"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    "</xsd:schema>",
+    "</wsdl:types>",
+    '<wsdl:message name="CreateOrderIn"><part name="parameters" element="tns:CreateOrder"/></wsdl:message>',
+    '<wsdl:message name="CreateOrderOut"><part name="parameters" element="tns:CreateOrderResponse"/></wsdl:message>',
+    '<wsdl:portType name="CoercionPortType">',
+    '<wsdl:operation name="CreateOrder">',
+    '<wsdl:input message="tns:CreateOrderIn"/>',
+    '<wsdl:output message="tns:CreateOrderOut"/>',
+    "</wsdl:operation>",
+    "</wsdl:portType>",
+    '<wsdl:binding name="CoercionBinding" type="tns:CoercionPortType">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<wsdl:operation name="CreateOrder">',
+    '<soap:operation soapAction="http://example.org/coercion/CreateOrder" style="document"/>',
+    '<wsdl:input><soap:body use="literal"/></wsdl:input>',
+    '<wsdl:output><soap:body use="literal"/></wsdl:output>',
+    "</wsdl:operation>",
+    "</wsdl:binding>",
+    '<wsdl:service name="CoercionService">',
+    '<wsdl:port name="CoercionPort" binding="tns:CoercionBinding">',
+    '<soap:address location="http://example.org/coercion"/>',
+    "</wsdl:port>",
+    "</wsdl:service>",
+    "</wsdl:definitions>"
+  )
+  wsdl_file <- tempfile(fileext = ".wsdl")
+  writeLines(wsdl_xml, wsdl_file)
+  on.exit(unlink(wsdl_file), add = TRUE)
+
+  captured_body <- NULL
+  svc <- soap_client(
+    wsdl_file,
+    transport = function(req) {
+      captured_body <<- req$body$data
+      resp_xml <- paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><CreateOrderResponse xmlns="http://example.org/coercion">',
+        "<Ok>true</Ok></CreateOrderResponse></soap:Body></soap:Envelope>"
+      )
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        body = charToRaw(resp_xml)
+      )
+    }
+  )
+
+  # Plain nested lists coerced via arg_elem_def$type ("OrderPayload") even though arg name is "Payload"
+  res <- svc$client$CreateOrder(
+    Payload = list(
+      version = 2L,
+      OrderId = "ORD-99",
+      Items = list(
+        list(promo = TRUE, Sku = "SKU-1", Qty = 3L),
+        list(promo = FALSE, Sku = "SKU-2", Qty = 1L)
+      )
+    ),
+    DryRun = TRUE
+  )
+  expect_true(res$Ok)
+
+  doc <- xml2::read_xml(captured_body)
+  payload_node <- xml2::xml_find_first(doc, ".//*[local-name()='Payload']")
+  expect_identical(xml2::xml_attr(payload_node, "version"), "2")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(payload_node, "./*[local-name()='OrderId']")), "ORD-99")
+  item_nodes <- xml2::xml_find_all(payload_node, "./*[local-name()='Items']")
+  expect_length(item_nodes, 2L)
+  expect_identical(xml2::xml_attr(item_nodes[[1]], "promo"), "true")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(item_nodes[[1]], "./*[local-name()='Sku']")), "SKU-1")
+
+  # Unknown/misspelled argument names fail fast and list valid arguments
+  expect_error(
+    svc$client$CreateOrder(Paylaod = list(version = 1L)),
+    "Unknown argument\\(s\\) 'Paylaod' for operation 'CreateOrder'\\. Valid arguments: Payload, DryRun"
+  )
+
+  # Unnamed arguments fail fast on complex input wrappers
+  expect_error(
+    svc$client$CreateOrder(list(version = 1L)),
+    "All arguments to 'CreateOrder' must be named\\. Valid arguments: Payload, DryRun"
+  )
+})
+
+test_that("Client enum validation handles NULL optional values and multi-element vectors safely", {
+  wsdl_xml <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:tns="http://example.org/enumguard" ',
+    'xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'targetNamespace="http://example.org/enumguard">',
+    "<wsdl:types>",
+    '<xsd:schema targetNamespace="http://example.org/enumguard" elementFormDefault="qualified">',
+    '<xsd:simpleType name="PriorityEnum">',
+    '<xsd:restriction base="xsd:string">',
+    '<xsd:enumeration value="LOW"/>',
+    '<xsd:enumeration value="HIGH"/>',
+    "</xsd:restriction>",
+    "</xsd:simpleType>",
+    '<xsd:element name="CheckEnum">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Priority" type="tns:PriorityEnum" minOccurs="0"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    '<xsd:element name="CheckEnumResponse">',
+    "<xsd:complexType><xsd:sequence>",
+    '<xsd:element name="Ok" type="xsd:boolean"/>',
+    "</xsd:sequence></xsd:complexType>",
+    "</xsd:element>",
+    "</xsd:schema>",
+    "</wsdl:types>",
+    '<wsdl:message name="CheckEnumIn"><part name="parameters" element="tns:CheckEnum"/></wsdl:message>',
+    '<wsdl:message name="CheckEnumOut"><part name="parameters" element="tns:CheckEnumResponse"/></wsdl:message>',
+    '<wsdl:portType name="EnumGuardPortType">',
+    '<wsdl:operation name="CheckEnum">',
+    '<wsdl:input message="tns:CheckEnumIn"/>',
+    '<wsdl:output message="tns:CheckEnumOut"/>',
+    "</wsdl:operation>",
+    "</wsdl:portType>",
+    '<wsdl:binding name="EnumGuardBinding" type="tns:EnumGuardPortType">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<wsdl:operation name="CheckEnum">',
+    '<soap:operation soapAction="http://example.org/enumguard/CheckEnum" style="document"/>',
+    '<wsdl:input><soap:body use="literal"/></wsdl:input>',
+    '<wsdl:output><soap:body use="literal"/></wsdl:output>',
+    "</wsdl:operation>",
+    "</wsdl:binding>",
+    '<wsdl:service name="EnumGuardService">',
+    '<wsdl:port name="EnumGuardPort" binding="tns:EnumGuardBinding">',
+    '<soap:address location="http://example.org/enumguard"/>',
+    "</wsdl:port>",
+    "</wsdl:service>",
+    "</wsdl:definitions>"
+  )
+  wsdl_file <- tempfile(fileext = ".wsdl")
+  writeLines(wsdl_xml, wsdl_file)
+  on.exit(unlink(wsdl_file), add = TRUE)
+
+  svc <- soap_client(
+    wsdl_file,
+    transport = function(req) {
+      resp_xml <- paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        '<soap:Body><CheckEnumResponse xmlns="http://example.org/enumguard">',
+        "<Ok>true</Ok></CheckEnumResponse></soap:Body></soap:Envelope>"
+      )
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        body = charToRaw(resp_xml)
+      )
+    }
+  )
+
+  expect_true(svc$client$CheckEnum(Priority = NULL)$Ok)
+  expect_true(svc$client$CheckEnum(Priority = character(0))$Ok)
+  expect_true(svc$client$CheckEnum(Priority = list("LOW", "HIGH"))$Ok)
+  expect_error(
+    svc$client$CheckEnum(Priority = c("LOW", "BAD")),
+    "Invalid value 'BAD' for argument 'Priority'"
+  )
+})

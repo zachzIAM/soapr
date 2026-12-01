@@ -107,31 +107,36 @@ Client <- R6::R6Class(
     describe_operation = function(name) {
       op <- self$port_def$operations[[name]]
       soap_describe_operation(name, op, get_schema())
-    },
+    }{{#has_operations}},{{/has_operations}}
     {{#operations}}
 
     #' @description {{{doc}}}
     {{{param_docs_str}}}
-    {{{name}}} = function({{{args}}}) {
-      op_name <- "{{{name}}}"
-      op_meta <- self$port_def$operations[[op_name]]
-      if (is.null(op_meta)) {
-          stop(sprintf("Operation '%s' is not supported by port '%s'", op_name, self$port_name))
-      }
-      action <- op_meta$action
-      
+    {{{r_name}}} = function({{{args}}}) {
       {{#arg_validations}}
       {{{.}}}
       {{/arg_validations}}
-      args <- list()
+      args <- {{{args_init}}}
       {{#arg_assignments}}
       {{{.}}}
       {{/arg_assignments}}
+      private$call_operation("{{{name}}}", "{{{input_element}}}", args)
+    }{{^last}},{{/last}}
+    {{/operations}}
+  ),
+  private = list(
+    call_operation = function(op_name, input_element, args) {
+      op_meta <- self$port_def$operations[[op_name]]
+      if (is.null(op_meta)) {
+        stop(sprintf("Operation '%s' is not supported by port '%s'", op_name, self$port_name))
+      }
+      action <- op_meta$action
 
       soap_version <- if (!is.null(self$port_def$soap_version)) self$port_def$soap_version else "1.1"
 
       # Construct Envelope
-      envelope <- xml2::xml_new_root("soap:Envelope",
+      envelope <- xml2::xml_new_root(
+        "soap:Envelope",
         "xmlns:soap" = get_soap_envelope_ns(soap_version),
         "xmlns:xsi" = "http://www.w3.org/2001/XMLSchema-instance",
         "xmlns:xsd" = "http://www.w3.org/2001/XMLSchema",
@@ -148,7 +153,7 @@ Client <- R6::R6Class(
 
       body <- xml2::xml_add_child(envelope, "soap:Body")
       schema <- get_schema()
-      op_input_type <- schema[["{{{input_element}}}"]]
+      op_input_type <- schema[[input_element]]
       op_tns <- if (
         !is.null(op_input_type$target_namespace) &&
           length(op_input_type$target_namespace) == 1L &&
@@ -159,7 +164,7 @@ Client <- R6::R6Class(
       } else {
         "{{{tns}}}"
       }
-      op_node <- xml2::xml_add_child(body, "{{{input_element}}}")
+      op_node <- xml2::xml_add_child(body, input_element)
       xml2::xml_attr(op_node, "xmlns") <- op_tns
 
       for (arg_name in names(args)) {
@@ -198,9 +203,8 @@ Client <- R6::R6Class(
 
       handle_fault(response)
       content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response)
-      extract_response_object(content, get_schema(), self$types)
-    }{{^last}},{{/last}}
-    {{/operations}}
+      extract_response_object(content, schema, self$types)
+    }
   )
 )
 

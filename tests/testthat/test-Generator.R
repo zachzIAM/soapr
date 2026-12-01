@@ -136,3 +136,236 @@ test_that("Generator unloads temporary roxygenize namespace and supports immedia
   gen$write_documentation(file.path(work_dir, pkg_name))
   expect_false(isNamespaceLoaded(pkg_name))
 })
+
+test_that("Generated R/client.R routes operations through private$call_operation()", {
+  fixture_wsdl <- test_path("testdata", "valid_wsdls", "CountryInfoService.xml")
+  skip_if_not(file.exists(fixture_wsdl), "Local CountryInfoService.xml fixture not found")
+
+  work_dir <- tempfile("soapr_dry_client_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  pkg_dir <- soap_generate(fixture_wsdl, work_dir, "DryClientPkg")
+  client_code <- readLines(file.path(pkg_dir, "R", "client.R"))
+  client_text <- paste(client_code, collapse = "\n")
+
+  expect_true(any(grepl("call_operation = function\\(op_name, input_element, args\\)", client_code)))
+  expect_equal(sum(grepl("soap:Envelope", client_code, fixed = TRUE)), 1L)
+  expect_gt(sum(grepl("private\\$call_operation\\(", client_code)), 15L)
+  expect_lt(length(client_code), 600L)
+  expect_match(client_text, 'private\\$call_operation\\("CapitalCity", "CapitalCity", args\\)')
+})
+
+test_that("Generator sanitizes R reserved words and hyphenated identifiers while preserving XML wire names", {
+  skip_if_not_installed("pkgload")
+
+  wsdl_xml <- '<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+             xmlns:tns="http://example.org/reserved"
+             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+             targetNamespace="http://example.org/reserved">
+  <types>
+    <xsd:schema targetNamespace="http://example.org/reserved"
+                elementFormDefault="qualified"
+                attributeFormDefault="unqualified">
+      <xsd:simpleType name="in-status">
+        <xsd:restriction base="xsd:string">
+          <xsd:enumeration value="OPEN"/>
+          <xsd:enumeration value="CLOSED"/>
+        </xsd:restriction>
+      </xsd:simpleType>
+
+      <xsd:complexType name="function">
+        <xsd:sequence>
+          <xsd:element name="order-id" type="xsd:string"/>
+          <xsd:element name="repeat" type="tns:in-status"/>
+        </xsd:sequence>
+        <xsd:attribute name="in" type="xsd:string" use="required"/>
+        <xsd:attribute name="next-flag" type="xsd:boolean"/>
+      </xsd:complexType>
+
+      <xsd:element name="TRUE" type="xsd:string"/>
+
+      <xsd:element name="get-order">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="order-id" type="xsd:string"/>
+            <xsd:element name="function" type="tns:function"/>
+            <xsd:element name="in" type="tns:in-status" minOccurs="0"/>
+            <xsd:element name="NA" type="xsd:string" minOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+
+      <xsd:element name="get-orderResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="order-id" type="xsd:string"/>
+            <xsd:element name="function" type="tns:function"/>
+          </xsd:sequence>
+          <xsd:attribute name="order-status" type="xsd:string"/>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+
+  <message name="GetOrderIn"><part name="parameters" element="tns:get-order"/></message>
+  <message name="GetOrderOut"><part name="parameters" element="tns:get-orderResponse"/></message>
+
+  <portType name="ReservedPortType">
+    <operation name="get-order">
+      <input message="tns:GetOrderIn"/>
+      <output message="tns:GetOrderOut"/>
+    </operation>
+  </portType>
+
+  <binding name="ReservedBinding" type="tns:ReservedPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="get-order">
+      <soap:operation soapAction="http://example.org/reserved/get-order" style="document"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+
+  <service name="ReservedService">
+    <port name="ReservedPort" binding="tns:ReservedBinding">
+      <soap:address location="http://example.org/reserved"/>
+    </port>
+  </service>
+</definitions>'
+
+  work_dir <- tempfile("soapr_reserved_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  wsdl_path <- file.path(work_dir, "reserved.wsdl")
+  writeLines(wsdl_xml, wsdl_path)
+
+  pkg_name <- "ReservedIdentPkg"
+  pkg_dir <- soap_generate(
+    wsdl_path,
+    work_dir,
+    pkg_name,
+    author = "Test Author",
+    email = "test@example.com"
+  )
+  expect_identical(pkg_dir, file.path(work_dir, pkg_name))
+
+  # Generated package must parse and pass R CMD check cleanly
+  if (requireNamespace("rcmdcheck", quietly = TRUE)) {
+    check_out <- tempfile("soapr_reserved_chk_")
+    dir.create(check_out, recursive = TRUE)
+    on.exit(unlink(check_out, recursive = TRUE), add = TRUE)
+
+    old_r_tests <- Sys.getenv("R_TESTS", unset = NA_character_)
+    if (!is.na(old_r_tests)) {
+      Sys.unsetenv("R_TESTS")
+      on.exit(Sys.setenv(R_TESTS = old_r_tests), add = TRUE)
+    }
+
+    chk <- rcmdcheck::rcmdcheck(
+      path = pkg_dir,
+      args = c("--no-manual"),
+      check_dir = check_out,
+      quiet = TRUE,
+      error_on = "never"
+    )
+    expect_length(chk$errors, 0L)
+    expect_length(chk$warnings, 0L)
+  }
+
+  pkgload::load_all(pkg_dir, quiet = TRUE)
+  on.exit(try(pkgload::unload(pkg_name), silent = TRUE), add = TRUE, after = FALSE)
+  ns_env <- asNamespace(pkg_name)
+
+  captured_xml <- NULL
+  client <- ns_env$new_client(
+    transport = function(req) {
+      captured_xml <<- req$body$data
+      resp_xml <- paste0(
+        '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+        "<soap:Body>",
+        '<get-orderResponse xmlns="http://example.org/reserved" order-status="DONE">',
+        "<order-id>ORD-42</order-id>",
+        '<function in="attr-in" next-flag="true">',
+        "<order-id>NEST-1</order-id>",
+        "<repeat>CLOSED</repeat>",
+        "</function>",
+        "</get-orderResponse>",
+        "</soap:Body></soap:Envelope>"
+      )
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+        body = charToRaw(resp_xml)
+      )
+    }
+  )
+
+  fn_obj <- client$types$`function`(
+    `in` = "attr-val",
+    `next-flag` = TRUE,
+    `order-id` = "NEST-1",
+    `repeat` = "OPEN"
+  )
+  expect_identical(attr(fn_obj, "soap_type"), "function")
+
+  true_elem <- client$types$`TRUE`("yes")
+  expect_identical(as.character(true_elem), "yes")
+  expect_identical(attr(true_elem, "soap_type"), "TRUE")
+
+  res <- client$`get-order`(
+    `order-id` = "ORD-42",
+    `function` = fn_obj,
+    `in` = "CLOSED",
+    `NA` = "extra"
+  )
+
+  req_doc <- xml2::read_xml(captured_xml)
+  op_node <- xml2::xml_children(xml2::xml_find_first(req_doc, ".//*[local-name()='Body']"))[[1]]
+  expect_identical(xml2::xml_name(op_node), "get-order")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(op_node, "./*[local-name()='order-id']")), "ORD-42")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(op_node, "./*[local-name()='in']")), "CLOSED")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(op_node, "./*[local-name()='NA']")), "extra")
+  fn_node <- xml2::xml_find_first(op_node, "./*[local-name()='function']")
+  expect_identical(xml2::xml_attr(fn_node, "in"), "attr-val")
+  expect_identical(xml2::xml_attr(fn_node, "next-flag"), "true")
+  expect_identical(xml2::xml_text(xml2::xml_find_first(fn_node, "./*[local-name()='repeat']")), "OPEN")
+
+  expect_identical(res$`order-id`, "ORD-42")
+  expect_identical(res$`order-status`, "DONE")
+  expect_s3_class(res$`function`, "soap_object")
+  expect_identical(attr(res$`function`, "soap_type"), "function")
+  expect_identical(res$`function`$`in`, "attr-in")
+  expect_true(res$`function`$`next-flag`)
+  expect_identical(res$`function`$`repeat`, "CLOSED")
+})
+
+test_that("soap_generate() accepts WSDLParser instances and validates optional arguments", {
+  wsdl_path <- test_path("testdata/valid_wsdls/MultiService.xml")
+  work_dir <- tempfile("soapr_gen_fn_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  parser <- WSDLParser$new(wsdl_path)
+  out_dir <- soap_generate(parser, work_dir, "FromParserPkg", author = "Parser User")
+  expect_identical(out_dir, file.path(work_dir, "FromParserPkg"))
+  expect_true(file.exists(file.path(out_dir, "DESCRIPTION")))
+  expect_true(any(grepl("Parser User", readLines(file.path(out_dir, "DESCRIPTION")))))
+
+  expect_error(
+    soap_generate(parser, work_dir, "BadParserOpt", cache_dir = TRUE),
+    "Cannot pass WSDLParser option"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "BadArg", bogus_arg = 1),
+    "Unknown argument"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "UnnamedArg", "unnamed"),
+    "must be named"
+  )
+})

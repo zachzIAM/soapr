@@ -222,6 +222,25 @@ Generator <- R6::R6Class(
       }
       normalized
     },
+    quote_r_ident = function(name) {
+      reserved <- c(
+        "if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+        "TRUE", "FALSE", "NULL", "Inf", "NaN", "NA",
+        "NA_integer_", "NA_real_", "NA_complex_", "NA_character_", "..."
+      )
+      is_reserved <- name %in% reserved || grepl("^\\.\\.[0-9]+$", name)
+      if (!is_reserved && identical(make.names(name), name)) {
+        return(name)
+      }
+      escaped <- gsub("\\\\", "\\\\\\\\", name)
+      escaped <- gsub("`", "\\\\`", escaped, fixed = TRUE)
+      paste0("`", escaped, "`")
+    },
+    escape_r_string = function(x) {
+      x <- gsub("\\\\", "\\\\\\\\", x)
+      x <- gsub('"', '\\\\"', x, fixed = TRUE)
+      gsub("'", "\\\\'", x, fixed = TRUE)
+    },
     resolve_input_element = function(op_def, fallback_name) {
       if (
         !is.null(op_def$input_element) &&
@@ -269,9 +288,10 @@ Generator <- R6::R6Class(
         default_val <- "NA"
         doc_text <- attr$documentation %||% paste("Attribute", attr$name)
         param_doc <- paste(attr$name, doc_text)
+        r_name <- private$quote_r_ident(attr$name)
 
         list(
-          arg = paste(attr$name, "=", default_val),
+          arg = paste(r_name, "=", default_val),
           body = as.name(attr$name),
           param_doc = param_doc,
           name = attr$name
@@ -287,9 +307,10 @@ Generator <- R6::R6Class(
         default_val <- if (is_unbounded) "list()" else "NA"
         doc_text <- el_doc %||% paste(el_type)
         param_doc <- paste(el_name, doc_text)
+        r_name <- private$quote_r_ident(el_name)
 
         list(
-          arg = paste(el_name, "=", default_val),
+          arg = paste(r_name, "=", default_val),
           body = as.name(el_name),
           param_doc = param_doc,
           name = el_name
@@ -304,8 +325,9 @@ Generator <- R6::R6Class(
             elements_handling <- purrr::map(.x$elements, process_element)
             val_field <- if (!is.null(.x$value_field)) .x$value_field else "value"
             if (isTRUE(.x$simple_content)) {
+              r_val_field <- private$quote_r_ident(val_field)
               elements_handling[[val_field]] <- list(
-                arg = paste(val_field, "= NA"),
+                arg = paste(r_val_field, "= NA"),
                 body = as.name(val_field),
                 param_doc = sprintf("%s Text content (%s).", val_field, .x$base %||% "string"),
                 name = val_field,
@@ -368,7 +390,7 @@ Generator <- R6::R6Class(
                 ) {
                   # It is an Enum
                   vals_str <- paste(
-                    sprintf('"%s"', type_def$values),
+                    sprintf('"%s"', private$escape_r_string(type_def$values)),
                     collapse = ", "
                   )
                   choices_vec <- sprintf("c(%s)", vals_str)
@@ -393,10 +415,11 @@ Generator <- R6::R6Class(
                   }
 
                   is_nillable <- !is.null(item_def) && isTRUE(item_def$nillable)
+                  r_item_name <- private$quote_r_ident(item$name)
 
                   if (is_optional) {
                     # Optional: default to NA, validate only if not NULL/nil/NA
-                    item$arg <- sprintf("%s = NA", item$name)
+                    item$arg <- sprintf("%s = NA", r_item_name)
                     validations <<- c(
                       validations,
                       sprintf(
@@ -404,19 +427,19 @@ Generator <- R6::R6Class(
                           "if (!is.null(%s) && !soap_is_nil(%s) && ",
                           "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
                         ),
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
                         choices_vec
                       )
                     )
                   } else if (is_nillable) {
                     # Required nillable: no default, allow NULL/soap_nil()/NA to serialize as xsi:nil="true"
-                    item$arg <- item$name
+                    item$arg <- r_item_name
                     validations <<- c(
                       validations,
                       sprintf(
@@ -424,25 +447,25 @@ Generator <- R6::R6Class(
                           "if (!is.null(%s) && !soap_is_nil(%s) && ",
                           "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
                         ),
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
-                        item$name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
+                        r_item_name,
                         choices_vec
                       )
                     )
                   } else {
                     # Required non-nillable: STRICT - No default, explicit choices in match.arg
-                    item$arg <- item$name
+                    item$arg <- r_item_name
                     validations <<- c(
                       validations,
                       sprintf(
                         "%s <- match.arg(%s, %s)",
-                        item$name,
-                        item$name,
+                        r_item_name,
+                        r_item_name,
                         choices_vec
                       )
                     )
@@ -483,14 +506,15 @@ Generator <- R6::R6Class(
             }
 
             list(
-              name = .y,
+              name = private$escape_r_string(.y),
+              r_name = private$quote_r_ident(.y),
               doc = doc_str,
               param_docs_str = param_docs_str,
               args = args,
               attr_names = attr_names,
               has_attrs = !is.null(attr_names),
               is_simple_content = isTRUE(.x$simple_content),
-              value_field = val_field,
+              value_field = private$escape_r_string(val_field),
               body = body,
               validation_code = validation_code,
               is_complex = TRUE
@@ -501,6 +525,7 @@ Generator <- R6::R6Class(
             # Argument: The element name
 
             arg_name <- .x$name
+            r_arg_name <- private$quote_r_ident(arg_name)
             doc_str <- .x$documentation %||% paste("Create", .y)
 
             # Since it's a simple type (element wrapper), we just pass it through
@@ -511,13 +536,14 @@ Generator <- R6::R6Class(
             # Let's generate a method that takes the value as a single argument defaulting to NA.
 
             list(
-              name = .y,
+              name = private$escape_r_string(.y),
+              r_name = private$quote_r_ident(.y),
               doc = doc_str,
               param_docs_str = sprintf("#' @param %s The value.", arg_name),
-              args = paste0(arg_name, " = NA"),
+              args = paste0(r_arg_name, " = NA"),
               attr_names = NULL, # No complex attributes
               has_attrs = FALSE,
-              body = arg_name,
+              body = r_arg_name,
               validation_code = NULL,
               is_complex = FALSE
             )
@@ -530,7 +556,7 @@ Generator <- R6::R6Class(
               arg_name <- "value"
 
               vals_str <- paste(
-                sprintf('"%s"', .x$values),
+                sprintf('"%s"', private$escape_r_string(.x$values)),
                 collapse = ", "
               )
               choices_vec <- sprintf("c(%s)", vals_str)
@@ -554,7 +580,8 @@ Generator <- R6::R6Class(
               doc_str <- paste("Create Enum", .y)
 
               list(
-                name = .y,
+                name = private$escape_r_string(.y),
+                r_name = private$quote_r_ident(.y),
                 doc = doc_str,
                 param_docs_str = sprintf("#' @param %s One of: %s", arg_name, vals_str),
                 args = paste0(arg_name, " = NA"),
@@ -569,7 +596,8 @@ Generator <- R6::R6Class(
               doc_str <- paste("Create", .y)
 
               list(
-                name = .y,
+                name = private$escape_r_string(.y),
+                r_name = private$quote_r_ident(.y),
                 doc = doc_str,
                 param_docs_str = sprintf("#' @param %s The value.", arg_name),
                 args = paste0(arg_name, " = NA"),
@@ -622,7 +650,7 @@ Generator <- R6::R6Class(
 
         args_info <- private$process_operation_args(name, op, types)
 
-        usage_doc <- paste0(name, "(", args_info$args, ")")
+        usage_doc <- paste0(private$quote_r_ident(name), "(", args_info$args, ")")
 
         list(
           name = name,
@@ -654,15 +682,15 @@ Generator <- R6::R6Class(
         args_info <- private$process_operation_args(name, op, types)
 
         list(
-          name = name,
-          input_element = input_element,
+          name = private$escape_r_string(name),
+          r_name = private$quote_r_ident(name),
+          input_element = private$escape_r_string(input_element),
           doc = doc,
           args = args_info$args,
+          args_init = args_info$args_init,
           param_docs_str = args_info$param_docs_str,
-          validation_code = args_info$validation_code,
           arg_assignments = args_info$arg_assignments,
-          arg_validations = args_info$arg_validations,
-          tns = tns
+          arg_validations = args_info$arg_validations
         )
       })
 
@@ -673,7 +701,9 @@ Generator <- R6::R6Class(
 
       list(
         operations = op_list,
-        services_meta = services_meta_dump
+        has_operations = length(op_list) > 0L,
+        services_meta = services_meta_dump,
+        tns = private$escape_r_string(tns)
       )
     },
     process_operation_args = function(op_name, op_def, types) {
@@ -706,7 +736,7 @@ Generator <- R6::R6Class(
           ) {
             is_enum <- TRUE
             vals_str <- paste(
-              sprintf('"%s"', type_def$values),
+              sprintf('"%s"', private$escape_r_string(type_def$values)),
               collapse = ", "
             )
             choices_vec <- sprintf("c(%s)", vals_str)
@@ -732,10 +762,11 @@ Generator <- R6::R6Class(
           }
 
           default_val <- if (is_optional) "NA" else ""
+          r_elem <- private$quote_r_ident(elem_name)
 
-          arg_str <- elem_name
+          arg_str <- r_elem
           if (default_val != "") {
-            arg_str <- paste0(elem_name, " = ", default_val)
+            arg_str <- paste0(r_elem, " = ", default_val)
           }
 
           # Validation
@@ -749,13 +780,13 @@ Generator <- R6::R6Class(
                     "if (!is.null(%s) && !soap_is_nil(%s) && ",
                     "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
                   ),
-                  elem_name,
-                  elem_name,
-                  elem_name,
-                  elem_name,
-                  elem_name,
-                  elem_name,
-                  elem_name,
+                  r_elem,
+                  r_elem,
+                  r_elem,
+                  r_elem,
+                  r_elem,
+                  r_elem,
+                  r_elem,
                   choices_vec
                 )
               )
@@ -764,8 +795,8 @@ Generator <- R6::R6Class(
                 validations,
                 sprintf(
                   "%s <- match.arg(%s, %s)",
-                  elem_name,
-                  elem_name,
+                  r_elem,
+                  r_elem,
                   choices_vec
                 )
               )
@@ -774,10 +805,10 @@ Generator <- R6::R6Class(
             validations <<- c(
               validations,
               sprintf(
-                "check_soap_type(%s, \"%s\", \"%s\")",
-                elem_name,
-                type_name,
-                elem_name
+                'check_soap_type(%s, "%s", "%s")',
+                r_elem,
+                private$escape_r_string(type_name),
+                private$escape_r_string(elem_name)
               )
             )
           }
@@ -788,7 +819,7 @@ Generator <- R6::R6Class(
             str = arg_str,
             name = elem_name,
             doc = paste0(elem_name, " ", p_doc),
-            assignment = sprintf("args[['%s']] <- %s", elem_name, elem_name)
+            assignment = sprintf("args[['%s']] <- %s", private$escape_r_string(elem_name), r_elem)
           )
         }
 
@@ -807,6 +838,7 @@ Generator <- R6::R6Class(
 
         list(
           args = args_str,
+          args_init = "list()",
           param_docs_str = param_docs_str,
           validation_code = if (length(validations) > 0) {
             paste(validations, collapse = "\n      ")
@@ -820,19 +852,22 @@ Generator <- R6::R6Class(
         # Simple Element Wrapper
         # The argument is the element itself
         arg_name <- op_type$name
+        r_arg_name <- private$quote_r_ident(arg_name)
         doc_text <- op_type$documentation %||% paste(arg_name)
 
         list(
-          args = sprintf("%s = NA", arg_name),
+          args = sprintf("%s = NA", r_arg_name),
+          args_init = "list()",
           param_docs_str = sprintf("#' @param %s %s", arg_name, doc_text),
           validation_code = NULL,
-          arg_assignments = sprintf("args[['%s']] <- %s", arg_name, arg_name),
+          arg_assignments = sprintf("args[['%s']] <- %s", private$escape_r_string(arg_name), r_arg_name),
           arg_validations = NULL
         )
       } else {
         # Fallback
         list(
           args = "...",
+          args_init = "list(...)",
           param_docs_str = "#' @param ... Additional arguments.",
           validation_code = NULL,
           arg_assignments = NULL,
@@ -842,3 +877,76 @@ Generator <- R6::R6Class(
     }
   )
 )
+
+#' Generate a Static SOAP Client Package
+#'
+#' Convenience wrapper that parses a WSDL file or URL (or accepts an existing
+#' \code{\link{WSDLParser}} instance) and generates a standalone R package via
+#' \code{\link{Generator}}.
+#'
+#' @param wsdl Path or URL to a WSDL file, or a \code{\link{WSDLParser}} object.
+#' @param path Output directory path where the package directory will be created.
+#' @param package_name Name of the R package to generate.
+#' @param ... Additional arguments passed to \code{WSDLParser$new()}
+#'   (\code{schema_loader}, \code{config}, \code{fetcher}, \code{cache_dir},
+#'   \code{cache_ttl}, \code{force_refresh}) and/or
+#'   \code{Generator$generate_package()} (\code{author}, \code{email},
+#'   \code{license_holder}).
+#' @return Invisibly returns the generated package directory path.
+#' @export
+soap_generate <- function(wsdl, path, package_name, ...) {
+  dots <- list(...)
+  parser_arg_names <- c(
+    "schema_loader", "config", "fetcher", "cache_dir", "cache_ttl", "force_refresh"
+  )
+  gen_arg_names <- c("author", "email", "license_holder")
+
+  if (length(dots) > 0L) {
+    dot_names <- names(dots)
+    if (is.null(dot_names) || any(!nzchar(dot_names))) {
+      stop("All optional arguments in ... passed to soap_generate() must be named", call. = FALSE)
+    }
+    unknown <- setdiff(dot_names, c(parser_arg_names, gen_arg_names))
+    if (length(unknown) > 0L) {
+      stop(
+        sprintf(
+          "Unknown argument(s) passed to soap_generate(): %s",
+          paste(unknown, collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+  }
+
+  parser_args <- dots[intersect(names(dots), parser_arg_names)]
+  if (inherits(wsdl, "WSDLParser")) {
+    if (length(parser_args) > 0L) {
+      stop(
+        sprintf(
+          "Cannot pass WSDLParser option(s) (%s) when `wsdl` is already a WSDLParser instance",
+          paste(names(parser_args), collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+    parser <- wsdl
+  } else {
+    parser <- WSDLParser$new(
+      path_or_url = wsdl,
+      schema_loader = dots[["schema_loader"]],
+      config = dots[["config"]],
+      fetcher = dots[["fetcher"]],
+      cache_dir = dots[["cache_dir"]],
+      cache_ttl = if ("cache_ttl" %in% names(dots)) dots[["cache_ttl"]] else Inf,
+      force_refresh = if ("force_refresh" %in% names(dots)) dots[["force_refresh"]] else FALSE
+    )
+  }
+
+  gen <- Generator$new(parser)
+  gen_args <- dots[intersect(names(dots), gen_arg_names)]
+  do.call(
+    gen$generate_package,
+    c(list(path = path, package_name = package_name), gen_args)
+  )
+  invisible(file.path(path, package_name))
+}

@@ -247,3 +247,82 @@ WSSecurity <- R6::R6Class(
   ),
   cloneable = FALSE
 )
+
+#' Create a WS-Security UsernameToken Header
+#'
+#' Stateless functional wrapper around \code{\link{WSSecurity}$username_token()}.
+#'
+#' @param username The username.
+#' @param password The password.
+#' @param password_type The password type: \code{"PasswordText"} (default) or
+#'   \code{"PasswordDigest"}.
+#' @param nonce Optional nonce as a \code{raw} vector or single character string
+#'   (UTF-8 encoded). When \code{NULL} (default), 16 cryptographically random
+#'   bytes are generated via \code{openssl::rand_bytes()}.
+#' @param created Optional UTC creation timestamp as a \code{POSIXt} or
+#'   ISO-8601 character string. Defaults to the current UTC time.
+#' @param include_nonce Logical, whether to include \code{<wsse:Nonce>}.
+#'   Defaults to \code{TRUE} for \code{"PasswordDigest"} and \code{FALSE} for
+#'   \code{"PasswordText"}.
+#' @param include_created Logical, whether to include \code{<wsu:Created>}
+#'   inside \code{<wsse:UsernameToken>}. Defaults to \code{TRUE} for
+#'   \code{"PasswordDigest"} and \code{FALSE} for \code{"PasswordText"}.
+#' @param include_timestamp Logical, whether to also include a
+#'   \code{<wsu:Timestamp>} element in \code{<wsse:Security>} (default: \code{FALSE}).
+#' @param ttl Time-to-live in seconds for \code{<wsu:Timestamp>} when
+#'   \code{include_timestamp = TRUE} (default: \code{300}).
+#' @return An \code{xml_node} representing the \code{<wsse:Security>} header.
+#' @export
+wsse_username_token <- function(
+  username,
+  password,
+  password_type = c("PasswordText", "PasswordDigest"),
+  nonce = NULL,
+  created = NULL,
+  include_nonce = NULL,
+  include_created = NULL,
+  include_timestamp = FALSE,
+  ttl = 300
+) {
+  WSSecurity$new()$username_token(
+    username = username,
+    password = password,
+    password_type = password_type,
+    nonce = nonce,
+    created = created,
+    include_nonce = include_nonce,
+    include_created = include_created,
+    include_timestamp = include_timestamp,
+    ttl = ttl
+  )
+}
+
+#' Create a WS-Security Timestamp Element
+#'
+#' Stateless functional wrapper around \code{\link{WSSecurity}$timestamp()}.
+#'
+#' @param ttl Time-to-live in seconds added to \code{created} to compute
+#'   \code{<wsu:Expires>} (default: \code{300}). Ignored when \code{expires}
+#'   is provided explicitly.
+#' @param created Optional UTC creation timestamp as a \code{POSIXt} or
+#'   ISO-8601 character string. Defaults to current UTC time.
+#' @param expires Optional UTC expiration timestamp as a \code{POSIXt} or
+#'   ISO-8601 character string. Defaults to \code{created + ttl}.
+#' @param wrap_security Logical, if \code{TRUE}, wrap \code{<wsu:Timestamp>}
+#'   inside a \code{<wsse:Security>} header element (default: \code{FALSE}).
+#' @return An \code{xml_node} representing \code{<wsu:Timestamp>} (or
+#'   \code{<wsse:Security>} when \code{wrap_security = TRUE}).
+#' @export
+wsse_timestamp <- function(
+  ttl = 300,
+  created = NULL,
+  expires = NULL,
+  wrap_security = FALSE
+) {
+  WSSecurity$new()$timestamp(
+    ttl = ttl,
+    created = created,
+    expires = expires,
+    wrap_security = wrap_security
+  )
+}

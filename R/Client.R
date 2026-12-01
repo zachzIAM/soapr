@@ -161,70 +161,81 @@ Client <- R6::R6Class(
       op_node <- xml2::xml_add_child(body, input_elem)
       xml2::xml_attr(op_node, "xmlns") <- op_tns
 
-      # For now, we assume args match the expected structure
-      for (arg_name in names(args)) {
-        if (
-          is.list(args[[arg_name]]) &&
-            !inherits(args[[arg_name]], "soap_object") &&
-            !soap_is_nil(args[[arg_name]]) &&
-            !is.null(types[[arg_name]])
-        ) {
-          # Attempt coercion to soap_object
-          obj <- self$factory$create(arg_name)
-          input_list <- args[[arg_name]]
-
-          # Copy values
-          for (n in names(input_list)) {
-            obj[[n]] <- input_list[[n]]
-          }
-          # Replace argument with coerced object
-          args[[arg_name]] <- obj
+      if (!is.null(op_input_type) && identical(op_input_type$kind, "complex") && length(args) > 0L) {
+        valid_args <- names(op_input_type$elements) %||% character(0)
+        arg_names <- names(args)
+        if (is.null(arg_names) || any(!nzchar(arg_names))) {
+          valid_str <- if (length(valid_args) > 0L) paste(valid_args, collapse = ", ") else "(none)"
+          stop(
+            sprintf(
+              "All arguments to '%s' must be named. Valid arguments: %s",
+              op$name,
+              valid_str
+            ),
+            call. = FALSE
+          )
         }
+        unknown_args <- setdiff(arg_names, valid_args)
+        if (length(unknown_args) > 0L) {
+          valid_str <- if (length(valid_args) > 0L) paste(valid_args, collapse = ", ") else "(none)"
+          stop(
+            sprintf(
+              "Unknown argument(s) %s for operation '%s'. Valid arguments: %s",
+              paste(sprintf("'%s'", unknown_args), collapse = ", "),
+              op$name,
+              valid_str
+            ),
+            call. = FALSE
+          )
+        }
+      }
+
+      for (arg_name in names(args)) {
+        arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
+        coerce_type <- if (!is.null(arg_elem_def$type) && nzchar(arg_elem_def$type)) {
+          arg_elem_def$type
+        } else {
+          arg_name
+        }
+        args[[arg_name]] <- private$coerce_list_arg(args[[arg_name]], coerce_type, elem_def = arg_elem_def)
 
         # Validate enums against cached schema type definitions.
-        # In document/literal, arg_name may correspond to a top-level simpleType
-        # or to an element on the operation's input wrapper type.
-        type_def <- types[[arg_name]]
-        arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
+        # Prefer the operation input element's declared type, falling back to a top-level type matching arg_name.
+        enum_type_def <- if (
+          !is.null(arg_elem_def$type) &&
+            length(arg_elem_def$type) == 1L &&
+            !is.na(arg_elem_def$type) &&
+            nzchar(arg_elem_def$type)
+        ) {
+          types[[arg_elem_def$type]]
+        } else {
+          types[[arg_name]]
+        }
 
-        # If we found a type definition and it's a simple type with values (enum)
         if (
-          !is.null(type_def) &&
-            type_def$kind == "simple" &&
-            !is.null(type_def$values)
+          !is.null(enum_type_def) &&
+            enum_type_def$kind == "simple" &&
+            !is.null(enum_type_def$values)
         ) {
           val <- args[[arg_name]]
-          if (!soap_is_nil(val) && !(is.atomic(val) && length(val) == 1L && is.na(val)) && !val %in% type_def$values) {
-            stop(sprintf(
-              "Invalid value '%s' for argument '%s'. Allowed values: %s",
-              val,
-              arg_name,
-              paste(type_def$values, collapse = ", ")
-            ))
-          }
-        } else if (!is.null(arg_elem_def)) {
-          elem_type_name <- arg_elem_def$type
-
-          # Look up the type of the element
-          elem_type_def <- types[[elem_type_name]]
-
           if (
-            !is.null(elem_type_def) &&
-              elem_type_def$kind == "simple" &&
-              !is.null(elem_type_def$values)
-          ) {
-            val <- args[[arg_name]]
-            if (
+            !is.null(val) &&
+              length(val) > 0L &&
               !soap_is_nil(val) &&
-                !(is.atomic(val) && length(val) == 1L && is.na(val)) &&
-                !val %in% elem_type_def$values
-            ) {
-              stop(sprintf(
-                "Invalid value '%s' for argument '%s'. Allowed values: %s",
-                val,
-                arg_name,
-                paste(elem_type_def$values, collapse = ", ")
-              ))
+              !(is.atomic(val) && length(val) == 1L && is.na(val))
+          ) {
+            val_chr <- as.character(unlist(val, use.names = FALSE))
+            bad_vals <- val_chr[!is.na(val_chr) & !val_chr %in% enum_type_def$values]
+            if (length(bad_vals) > 0L) {
+              stop(
+                sprintf(
+                  "Invalid value '%s' for argument '%s'. Allowed values: %s",
+                  paste(bad_vals, collapse = ", "),
+                  arg_name,
+                  paste(enum_type_def$values, collapse = ", ")
+                ),
+                call. = FALSE
+              )
             }
           }
         }
@@ -316,6 +327,64 @@ Client <- R6::R6Class(
     describe_operation = function(name) {
       op <- self$operations[[name]]
       soap_describe_operation(name, op, self$factory$types)
+    }
+  ),
+  private = list(
+    resolve_complex_type = function(type_name) {
+      types <- self$factory$types
+      cur <- type_name
+      visited <- character(0)
+      while (!is.null(cur) && length(cur) == 1L && !is.na(cur) && nzchar(cur) && !cur %in% visited) {
+        visited <- c(visited, cur)
+        tdef <- types[[cur]]
+        if (is.null(tdef)) {
+          return(NULL)
+        }
+        if (identical(tdef$kind, "complex")) {
+          return(cur)
+        }
+        if (identical(tdef$kind, "element") && !is.null(tdef$type) && nzchar(tdef$type)) {
+          cur <- tdef$type
+        } else {
+          return(NULL)
+        }
+      }
+      NULL
+    },
+
+    coerce_list_arg = function(val, type_name, elem_def = NULL) {
+      if (is.null(val) || !is.list(val) || inherits(val, "soap_object") || soap_is_nil(val)) {
+        return(val)
+      }
+      resolved_type <- private$resolve_complex_type(type_name)
+      if (is.null(resolved_type)) {
+        return(val)
+      }
+      val_names <- names(val)
+      is_unnamed <- is.null(val_names) || all(!nzchar(val_names))
+      is_unbounded <- !is.null(elem_def) &&
+        !is.null(elem_def$maxOccurs) &&
+        !is.na(elem_def$maxOccurs) &&
+        identical(elem_def$maxOccurs, "unbounded")
+
+      if (is_unnamed && (length(val) > 0L || is_unbounded)) {
+        return(lapply(val, function(item) private$coerce_list_arg(item, resolved_type)))
+      }
+
+      tdef <- self$factory$types[[resolved_type]]
+      if (!is.null(tdef$elements)) {
+        for (field_name in intersect(names(val), names(tdef$elements))) {
+          field_def <- tdef$elements[[field_name]]
+          if (!is.null(field_def$type) && nzchar(field_def$type)) {
+            val[[field_name]] <- private$coerce_list_arg(
+              val[[field_name]],
+              field_def$type,
+              elem_def = field_def
+            )
+          }
+        }
+      }
+      self$factory$from_list(val, resolved_type)
     }
   )
 )
