@@ -46,6 +46,7 @@ writeLines(c(
   '</definitions>'
 ), tmp)
 factory <- Factory$new(WSDLParser$new(tmp))
+factory$list_namespaces()
 
 # Unambiguous bare name
 order <- factory$create("Order", Id = "ORD-1")
@@ -73,6 +74,7 @@ unlink(tmp)
 \item \href{#method-Factory-create}{\code{Factory$create()}}
 \item \href{#method-Factory-from_list}{\code{Factory$from_list()}}
 \item \href{#method-Factory-get_type_names}{\code{Factory$get_type_names()}}
+\item \href{#method-Factory-list_namespaces}{\code{Factory$list_namespaces()}}
 \item \href{#method-Factory-deserialize}{\code{Factory$deserialize()}}
 \item \href{#method-Factory-deserialize_dynamic}{\code{Factory$deserialize_dynamic()}}
 \item \href{#method-Factory-convert_builtin_type}{\code{Factory$convert_builtin_type()}}
@@ -167,6 +169,20 @@ Get a list of available type names.
 }
 \subsection{Returns}{
 Character vector of type names.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Factory-list_namespaces"></a>}}
+\if{latex}{\out{\hypertarget{method-Factory-list_namespaces}{}}}
+\subsection{Method \code{list_namespaces()}}{
+List discovered schema target namespaces mapped by preferred prefix.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Factory$list_namespaces()}\if{html}{\out{</div>}}
+}
+
+\subsection{Returns}{
+A named character vector of namespace URIs keyed by prefix
+(or \code{""} when unbound).
 }
 }
 \if{html}{\out{<hr>}}

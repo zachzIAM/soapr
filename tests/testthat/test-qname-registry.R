@@ -477,6 +477,16 @@ test_that("Dynamic and static clients handle colliding namespaces, disambiguatio
   expect_identical(attr(dyn_order, "soap_type"), "Order")
   expect_identical(attr(dyn_order, "soap_ns"), "urn:example:orders")
 
+  expect_identical(
+    svc$list_namespaces(),
+    c(
+      tns = "urn:example:orders",
+      bill = "urn:example:billing",
+      ship = "urn:example:shipping"
+    )
+  )
+  expect_identical(svc$factory$list_namespaces(), svc$list_namespaces())
+
   # print() and describe_type() surface namespaces clearly
   fac_txt <- paste(capture.output(print(svc$factory)), collapse = "\n")
   expect_match(fac_txt, "Namespaces \\(3\\):")
@@ -498,6 +508,7 @@ test_that("Dynamic and static clients handle colliding namespaces, disambiguatio
   ns_env <- asNamespace("OrdersCollisionPkg")
 
   sc <- ns_env$new_client(transport = mock_transport)
+  expect_identical(sc$types$list_namespaces(), svc$list_namespaces())
   expect_true("Order" %in% names(sc$types))
   expect_true(all(c("bill_Header", "ship_Header", "bill_Status", "ship_Status") %in% names(sc$types)))
 
@@ -633,4 +644,67 @@ test_that("Dynamic and static clients handle colliding namespaces, disambiguatio
   expect_length(chk$errors, 0L)
   expect_length(chk$warnings, 0L)
   expect_length(chk$notes, 0L)
+})
+
+test_that("list_namespaces() handles single-namespace, unbound, and empty schemas cleanly", {
+  skip_if_not_installed("pkgload")
+
+  tmp_dir <- tempfile("soapr_list_ns_")
+  dir.create(tmp_dir, recursive = TRUE)
+  on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+  # 1. Single-namespace WSDL (specific prefix preferred over generic tns)
+  single_wsdl <- test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  svc_single <- soap_client(single_wsdl)
+  expect_identical(
+    svc_single$list_namespaces(),
+    c(bdti = "http://barra.com/cp/bdti")
+  )
+  expect_identical(svc_single$factory$list_namespaces(), svc_single$list_namespaces())
+
+  # 2. Unbound inline schema namespace (no xmlns:<prefix> bound) -> "" name & deduplication
+  unbound_wsdl <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'xmlns:tns="urn:unbound:root" ',
+    'targetNamespace="urn:unbound:root">',
+    "<types>",
+    '<xsd:schema targetNamespace="urn:unbound:alpha">',
+    '<xsd:complexType name="A1"><xsd:sequence>',
+    '<xsd:element name="x" type="xsd:string"/></xsd:sequence></xsd:complexType>',
+    '<xsd:complexType name="A2"><xsd:sequence><xsd:element name="y" type="xsd:int"/></xsd:sequence></xsd:complexType>',
+    "</xsd:schema>",
+    "</types>",
+    '<message name="PingIn"/>',
+    '<portType name="PT"><operation name="Ping"><input message="tns:PingIn"/></operation></portType>',
+    '<binding name="B" type="tns:PT">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<operation name="Ping"><soap:operation soapAction="urn:Ping"/></operation></binding>',
+    '<service name="S"><port name="P" binding="tns:B">',
+    '<soap:address location="https://example.com/soap"/></port></service>',
+    "</definitions>"
+  )
+  unbound_path <- file.path(tmp_dir, "unbound.wsdl")
+  writeLines(unbound_wsdl, unbound_path)
+  svc_unbound <- soap_client(unbound_path)
+  expected_unbound <- c("urn:unbound:alpha")
+  names(expected_unbound) <- ""
+  expect_identical(svc_unbound$list_namespaces(), expected_unbound)
+
+  # Static parity for single/unbound
+  pkg_dir <- file.path(tmp_dir, "gen")
+  dir.create(pkg_dir)
+  soap_generate(unbound_path, pkg_dir, "UnboundNsPkg")
+  pkgload::load_all(file.path(pkg_dir, "UnboundNsPkg"), quiet = TRUE)
+  on.exit(try(pkgload::unload("UnboundNsPkg"), silent = TRUE), add = TRUE, after = FALSE)
+  expect_identical(asNamespace("UnboundNsPkg")$new_client()$types$list_namespaces(), expected_unbound)
+
+  # 3. Minimal schema + empty schema
+  multi_svc <- soap_client(test_path("testdata", "valid_wsdls", "MultiService.xml"))
+  expect_identical(multi_svc$list_namespaces(), c(tns = "http://example.org/"))
+  expect_identical(multi_svc$factory$list_namespaces(), c(tns = "http://example.org/"))
+  empty_factory <- Factory$new(list(get_type_definitions = function() list()))
+  expect_identical(empty_factory$list_namespaces(), character(0))
 })

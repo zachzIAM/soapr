@@ -236,6 +236,8 @@ mock_transport <- function(req) {
 }
 
 svc <- soap_client(wsdl_path, transport = mock_transport)
+svc$list_namespaces()
+svc$factory$list_namespaces()
 print(svc$factory)
 svc$describe_type("Order")
 svc$describe_type("Header", ns = "urn:example:billing")
@@ -324,6 +326,7 @@ old_libs <- .libPaths()
 .libPaths(c(lib_dir, old_libs))
 
 client <- getExportedValue("multinsorders", "new_client")(transport = mock_transport)
+client$types$list_namespaces()
 print(client$types)
 
 # Bare constructor for unambiguous type, deterministic prefix constructors for collisions

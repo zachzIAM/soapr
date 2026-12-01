@@ -289,6 +289,37 @@ soap_preferred_ns_prefix <- function(ns_uri, registry = NULL) {
   matched[1L]
 }
 
+soap_list_namespaces <- function(schema) {
+  reg <- soap_as_registry(schema)
+  cands <- soap_collect_candidates(reg, prefer_elements = FALSE)
+  ns_vals <- unique(unlist(lapply(cands, function(c) {
+    if (soap_is_nonempty_scalar(c$ns)) c$ns else NULL
+  }), use.names = FALSE))
+
+  if (length(ns_vals) == 0L) {
+    return(character(0))
+  }
+
+  pfx_names <- character(length(ns_vals))
+  for (i in seq_along(ns_vals)) {
+    u <- ns_vals[[i]]
+    pfx <- soap_preferred_ns_prefix(u, reg)
+    if (is.null(pfx) && !is.null(reg$prefix_collisions)) {
+      for (col_pfx in names(reg$prefix_collisions)) {
+        uris <- reg$prefix_collisions[[col_pfx]]
+        if (length(uris) > 0L && identical(uris[[1L]], u) && !(col_pfx %in% pfx_names)) {
+          pfx <- col_pfx
+          break
+        }
+      }
+    }
+    pfx_names[[i]] <- if (soap_is_nonempty_scalar(pfx) && !(pfx %in% pfx_names)) pfx else ""
+  }
+
+  names(ns_vals) <- pfx_names
+  ns_vals
+}
+
 soap_pick_candidate_by_domain <- function(matches, domain) {
   if (length(matches) == 0L) {
     return(NULL)

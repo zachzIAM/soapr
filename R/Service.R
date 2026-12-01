@@ -4,8 +4,9 @@
 #' \code{\link{Factory}} and \code{\link{Client}} for a SOAP service.
 #'
 #' @details
-#' For multi-namespace WSDLs, use \code{print(svc$factory)} to list discovered
-#' namespaces and types, \code{svc$describe_type("Order")} for unique types, or
+#' For multi-namespace WSDLs, use \code{svc$list_namespaces()} or
+#' \code{print(svc$factory)} to inspect discovered namespaces and types,
+#' \code{svc$describe_type("Order")} for unique types, or
 #' \code{svc$describe_type("Header", ns = "urn:billing")} /
 #' \code{svc$describe_type("{urn:billing}Header")} for colliding names.
 #'
@@ -38,6 +39,7 @@
 #'   '</definitions>'
 #' ), tmp)
 #' svc <- soap_client(tmp)
+#' svc$list_namespaces()
 #' svc$describe_operation("GetOrder")
 #' svc$describe_type("Order")
 #' unlink(tmp)
@@ -170,6 +172,14 @@ Service <- R6::R6Class(
     },
 
     #' @description
+    #' List discovered schema target namespaces mapped by preferred prefix.
+    #' @return A named character vector of namespace URIs keyed by prefix
+    #'   (or \code{""} when unbound).
+    list_namespaces = function() {
+      self$factory$list_namespaces()
+    },
+
+    #' @description
     #' Print a concise summary of the Service.
     #' @param ... Additional arguments (unused).
     #' @return Invisibly returns \code{self}.
@@ -248,7 +258,8 @@ Service <- R6::R6Class(
 #'   \code{cache_ttl}, \code{force_refresh}, or \code{schema_loader}).
 #' @return A \code{\link{Service}} instance exposing \code{$client},
 #'   \code{$factory}, \code{$list_services()}, \code{$list_ports()},
-#'   \code{$describe_operation()}, and \code{$describe_type()}.
+#'   \code{$list_namespaces()}, \code{$describe_operation()}, and
+#'   \code{$describe_type()}.
 #' @export
 soap_client <- function(wsdl, service = NULL, port = NULL, ...) {
   Service$new(

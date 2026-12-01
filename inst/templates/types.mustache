@@ -25,6 +25,14 @@ TypeFactory <- R6::R6Class(
     },
 
     #' @description
+    #' List discovered schema target namespaces mapped by preferred prefix.
+    #' @return A named character vector of namespace URIs keyed by prefix
+    #'   (or \code{""} when unbound).
+    list_namespaces = function() {
+      soap_list_namespaces(get_schema())
+    },
+
+    #' @description
     #' Describe a WSDL schema type.
     #' @param name Type name, expanded QName (\code{"{ns}local"}), prefixed name,
     #'   or disambiguated constructor name to inspect.
