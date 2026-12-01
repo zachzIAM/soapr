@@ -475,12 +475,25 @@ test_that("dynamic and static clients achieve full request, deserialization, and
   }
 })
 
-test_that("R/utils.R and inst/templates/runtime.R canonical runtime functions stay in sync", {
-  runtime_path <- system.file("templates", "runtime.R", package = "soapr")
-  expect_true(nzchar(runtime_path) && file.exists(runtime_path))
+test_that("R/runtime-*.R and inst/templates/runtime/runtime-*.R canonical functions stay in sync", {
+  runtime_dir <- system.file("templates", "runtime", package = "soapr")
+  expect_true(nzchar(runtime_dir) && dir.exists(runtime_dir))
+
+  expected_modules <- c(
+    "runtime-xml.R",
+    "runtime-http.R",
+    "runtime-faults.R",
+    "runtime-types.R",
+    "runtime-deserialize.R",
+    "runtime-print.R"
+  )
+  runtime_files <- sort(list.files(runtime_dir, pattern = "\\.R$", full.names = TRUE))
+  expect_setequal(basename(runtime_files), expected_modules)
 
   runtime_env <- new.env(parent = baseenv())
-  sys.source(runtime_path, envir = runtime_env)
+  for (rt_file in runtime_files) {
+    sys.source(rt_file, envir = runtime_env)
+  }
   pkg_ns <- asNamespace("soapr")
 
   fn_names <- ls(runtime_env)
@@ -501,5 +514,21 @@ test_that("R/utils.R and inst/templates/runtime.R canonical runtime functions st
     ns_fn <- get(fn_name, envir = pkg_ns)
     expect_identical(formals(ns_fn), formals(rt_fn), info = fn_name)
     expect_identical(deparse(body(ns_fn)), deparse(body(rt_fn)), info = fn_name)
+  }
+
+  # When running from the source checkout, verify 1:1 byte-for-byte parity with R/runtime-*.R
+  src_r_dir <- test_path("..", "..", "R")
+  if (dir.exists(src_r_dir)) {
+    src_runtime_files <- sort(list.files(src_r_dir, pattern = "^runtime-.*\\.R$", full.names = TRUE))
+    if (length(src_runtime_files) > 0L) {
+      expect_setequal(basename(src_runtime_files), expected_modules)
+      for (mod in expected_modules) {
+        expect_identical(
+          readLines(file.path(src_r_dir, mod), warn = FALSE),
+          readLines(file.path(runtime_dir, mod), warn = FALSE),
+          info = sprintf("Byte-for-byte parity mismatch for %s", mod)
+        )
+      }
+    }
   }
 })

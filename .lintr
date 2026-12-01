@@ -5,5 +5,9 @@ linters: linters_with_defaults(
   )
 exclusions: list(
     "R/RcppExports.R",
-    "R/cpp11.R"
+    "R/cpp11.R",
+    "inst/templates/runtime/runtime-deserialize.R" = list(object_usage_linter = Inf),
+    "inst/templates/runtime/runtime-faults.R" = list(object_usage_linter = Inf),
+    "inst/templates/runtime/runtime-types.R" = list(object_usage_linter = Inf),
+    "inst/templates/runtime/runtime-xml.R" = list(object_usage_linter = Inf)
   )

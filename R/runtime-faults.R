@@ -1,0 +1,159 @@
+soap_fault_condition <- function(
+  code = NA_character_,
+  reason = NA_character_,
+  detail = NULL,
+  subcode = NULL,
+  soap_version = NA_character_,
+  call = NULL
+) {
+  msg <- sprintf("SOAP Fault: [%s] %s", code, reason)
+  if (!is.null(detail) && length(detail) == 1L && !is.na(detail) && nzchar(detail)) {
+    msg <- paste0(msg, "\nDetail: ", detail)
+  }
+  structure(
+    list(
+      message = msg,
+      call = call,
+      code = code,
+      subcode = subcode,
+      reason = reason,
+      detail = detail,
+      soap_version = soap_version
+    ),
+    class = c("soap_fault", "error", "condition")
+  )
+}
+
+soap_parse_fault <- function(fault_node, ns = NULL) {
+  code_node_12 <- xml2::xml_find_first(fault_node, "./*[local-name()='Code']")
+  reason_node_12 <- xml2::xml_find_first(fault_node, "./*[local-name()='Reason']")
+  detail_node_12 <- xml2::xml_find_first(fault_node, "./*[local-name()='Detail']")
+
+  code_node_11 <- xml2::xml_find_first(fault_node, "./*[local-name()='faultcode']")
+  reason_node_11 <- xml2::xml_find_first(fault_node, "./*[local-name()='faultstring']")
+  detail_node_11 <- xml2::xml_find_first(fault_node, "./*[local-name()='detail']")
+
+  ns_uris <- if (!is.null(ns)) unname(as.character(ns)) else character(0)
+  is_12_struct <- !is_xml_missing(code_node_12) ||
+    !is_xml_missing(reason_node_12) ||
+    !is_xml_missing(detail_node_12)
+  is_11_struct <- !is_xml_missing(code_node_11) ||
+    !is_xml_missing(reason_node_11) ||
+    !is_xml_missing(detail_node_11)
+
+  soap_version <- if (is_12_struct) {
+    "1.2"
+  } else if (is_11_struct) {
+    "1.1"
+  } else if ("http://www.w3.org/2003/05/soap-envelope" %in% ns_uris) {
+    "1.2"
+  } else if ("http://schemas.xmlsoap.org/soap/envelope/" %in% ns_uris) {
+    "1.1"
+  } else {
+    NA_character_
+  }
+
+  subcode <- NULL
+  if (!is_xml_missing(code_node_12)) {
+    val_node <- xml2::xml_find_first(code_node_12, "./*[local-name()='Value']")
+    code <- if (!is_xml_missing(val_node)) {
+      trimws(xml2::xml_text(val_node))
+    } else {
+      trimws(xml2::xml_text(code_node_12))
+    }
+    subcode_node <- xml2::xml_find_first(code_node_12, "./*[local-name()='Subcode']")
+    if (!is_xml_missing(subcode_node)) {
+      sub_val_node <- xml2::xml_find_first(subcode_node, "./*[local-name()='Value']")
+      sub_txt <- if (!is_xml_missing(sub_val_node)) {
+        trimws(xml2::xml_text(sub_val_node))
+      } else {
+        trimws(xml2::xml_text(subcode_node))
+      }
+      if (!is.na(sub_txt) && nzchar(sub_txt)) {
+        subcode <- sub_txt
+      }
+    }
+  } else if (!is_xml_missing(code_node_11)) {
+    code <- trimws(xml2::xml_text(code_node_11))
+  } else {
+    code <- NA_character_
+  }
+
+  if (!is_xml_missing(reason_node_12)) {
+    text_nodes <- xml2::xml_find_all(reason_node_12, "./*[local-name()='Text']")
+    if (length(text_nodes) > 0L) {
+      langs <- xml2::xml_attr(text_nodes, "lang")
+      en_idx <- which(!is.na(langs) & grepl("^en($|-)", langs, ignore.case = TRUE))
+      chosen <- if (length(en_idx) > 0L) text_nodes[[en_idx[1]]] else text_nodes[[1]]
+      reason <- trimws(xml2::xml_text(chosen))
+    } else {
+      reason <- trimws(xml2::xml_text(reason_node_12))
+    }
+  } else if (!is_xml_missing(reason_node_11)) {
+    reason <- trimws(xml2::xml_text(reason_node_11))
+  } else {
+    reason <- NA_character_
+  }
+
+  detail_node <- if (!is_xml_missing(detail_node_11)) detail_node_11 else detail_node_12
+  detail <- NULL
+  if (!is_xml_missing(detail_node)) {
+    detail_txt <- trimws(xml2::xml_text(detail_node))
+    if (!is.na(detail_txt) && nzchar(detail_txt)) {
+      detail <- detail_txt
+    }
+  }
+
+  list(
+    code = code,
+    subcode = subcode,
+    reason = reason,
+    detail = detail,
+    soap_version = soap_version
+  )
+}
+
+soap_handle_fault <- function(response, deserialize_fn = soap_deserialize_response) {
+  doc <- tryCatch(
+    deserialize_fn(response),
+    error = function(e) NULL
+  )
+
+  if (is.null(doc)) {
+    httr2::resp_check_status(response)
+    return(invisible(NULL))
+  }
+
+  ns <- xml2::xml_ns(doc)
+
+  fault_node <- tryCatch(
+    xml2::xml_find_first(doc, ".//soap:Fault", ns),
+    warning = function(w) xml2::xml_missing()
+  )
+
+  if (is_xml_missing(fault_node)) {
+    fault_node <- tryCatch(
+      xml2::xml_find_first(doc, ".//env:Fault", ns),
+      warning = function(w) xml2::xml_missing()
+    )
+  }
+
+  if (is_xml_missing(fault_node)) {
+    fault_node <- xml2::xml_find_first(doc, ".//*[local-name()='Fault']")
+  }
+
+  if (!is_xml_missing(fault_node)) {
+    fault <- soap_parse_fault(fault_node, ns = ns)
+    stop(soap_fault_condition(
+      code = fault$code,
+      reason = fault$reason,
+      detail = fault$detail,
+      subcode = fault$subcode,
+      soap_version = fault$soap_version,
+      call = NULL
+    ))
+  }
+
+  httr2::resp_check_status(response)
+  invisible(NULL)
+}
