@@ -1,3 +1,8 @@
+# soapr 1.4.2 (2026-12-01)
+
+### Bug Fixes
+- avoid <<- assignment and inspect soap_type attribute in vignette (07a2987)
+
 # soapr 1.4.1 (2026-12-01)
 
 ### Bug Fixes
