@@ -6,7 +6,7 @@
 \alias{soapr-package}
 \title{soapr: SOAP API Client Generator}
 \description{
-A robust SOAP client generator for R. Generates static R packages from WSDL files, supporting WS-Security, custom transports, and type-safe deserialization.
+Parses Web Services Description Language (WSDL) and XML Schema definitions to inspect operations, run a dynamic Simple Object Access Protocol (SOAP) client, or generate standalone typed R packages with Web Services Security (WS-Security) and customizable 'httr2' transports.
 }
 \seealso{
 Useful links:

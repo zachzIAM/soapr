@@ -34,11 +34,11 @@ order_wsdl <- '<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
              xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
              xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
-             xmlns:tns="http://example.com/orders"
+             xmlns:tns="urn:example:orders"
              xmlns:xsd="http://www.w3.org/2001/XMLSchema"
-             targetNamespace="http://example.com/orders">
+             targetNamespace="urn:example:orders">
   <types>
-    <xsd:schema targetNamespace="http://example.com/orders"
+    <xsd:schema targetNamespace="urn:example:orders"
                 elementFormDefault="qualified"
                 attributeFormDefault="unqualified">
       <xsd:simpleType name="Priority">
@@ -114,7 +114,7 @@ order_wsdl <- '<?xml version="1.0" encoding="UTF-8"?>
   <binding name="OrderSoap11Binding" type="tns:OrderPortType">
     <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
     <operation name="SubmitOrder">
-      <soap:operation soapAction="http://example.com/orders/SubmitOrder"/>
+      <soap:operation soapAction="urn:example:orders/SubmitOrder"/>
       <input><soap:body use="literal"/></input>
       <output><soap:body use="literal"/></output>
     </operation>
@@ -123,7 +123,7 @@ order_wsdl <- '<?xml version="1.0" encoding="UTF-8"?>
   <binding name="OrderSoap12Binding" type="tns:OrderPortType">
     <soap12:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
     <operation name="SubmitOrder">
-      <soap12:operation soapAction="http://example.com/orders/SubmitOrder"/>
+      <soap12:operation soapAction="urn:example:orders/SubmitOrder"/>
       <input><soap12:body use="literal"/></input>
       <output><soap12:body use="literal"/></output>
     </operation>
@@ -167,9 +167,9 @@ mock_transport <- function(req) {
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<soap:Envelope xmlns:soap="%s"',
       ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
-      ' xmlns:tns="http://example.com/orders">',
+      ' xmlns:tns="urn:example:orders">',
       "<soap:Body>",
-      '<SubmitOrderResponse xmlns="http://example.com/orders">',
+      '<SubmitOrderResponse xmlns="urn:example:orders">',
       "<OrderId>ORD-2026-001</OrderId>",
       '<SettledAmount currency="EUR">149.95</SettledAmount>',
       '<Note xsi:nil="true"/>',

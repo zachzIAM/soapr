@@ -8,3 +8,6 @@
 ^\.agents$
 ^_pkgdown\.yml$
 ^docs$
+^cran-comments\.md$
+^generated_packages$
+^dev$

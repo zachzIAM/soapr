@@ -13,16 +13,37 @@
 #' against the WSDL operation's declared \code{output_element}.
 #'
 #' @examples
-#' \dontrun{
-#' wsdl <- WSDLParser$new("orders.wsdl")
+#' tmp <- tempfile(fileext = ".wsdl")
+#' out_dir <- tempfile("soapr_gen_ex_")
+#' dir.create(out_dir)
+#' writeLines(c(
+#'   '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"',
+#'   '             xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+#'   '             xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+#'   '             xmlns:tns="urn:orders" targetNamespace="urn:orders">',
+#'   '  <types><xsd:schema targetNamespace="urn:orders">',
+#'   '    <xsd:element name="GetOrder"><xsd:complexType><xsd:sequence>',
+#'   '      <xsd:element name="Id" type="xsd:string"/>',
+#'   '    </xsd:sequence></xsd:complexType></xsd:element>',
+#'   '  </xsd:schema></types>',
+#'   '  <message name="In"><part name="parameters" element="tns:GetOrder"/></message>',
+#'   '  <portType name="PT"><operation name="GetOrder">',
+#'   '    <input message="tns:In"/>',
+#'   '  </operation></portType>',
+#'   '  <binding name="B" type="tns:PT">',
+#'   '    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+#'   '    <operation name="GetOrder"><soap:operation soapAction="urn:GetOrder"/></operation>',
+#'   '  </binding>',
+#'   '  <service name="S"><port name="P" binding="tns:B">',
+#'   '    <soap:address location="https://example.com/soap"/>',
+#'   '  </port></service>',
+#'   '</definitions>'
+#' ), tmp)
+#' wsdl <- WSDLParser$new(tmp)
 #' gen <- Generator$new(wsdl)
-#' gen$generate_package(tempdir(), "ordersclient")
-#'
-#' # Inside generated package:
-#' # client <- ordersclient::new_client()
-#' # ord <- client$types$Order(Id = "ORD-1")
-#' # bill <- client$types$bill_Header(InvoiceId = "INV-1")
-#' }
+#' gen$generate_package(out_dir, "ordersclient")
+#' list.files(file.path(out_dir, "ordersclient", "R"))
+#' unlink(c(tmp, out_dir), recursive = TRUE)
 #'
 #' @export
 Generator <- R6::R6Class(

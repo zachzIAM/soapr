@@ -1,4 +1,5 @@
 test_that("generated static package passes R CMD check cleanly", {
+  skip_on_cran()
   skip_if_not_installed("rcmdcheck")
 
   fixture_wsdl <- test_path("testdata", "valid_wsdls", "CountryInfoService.xml")

@@ -65,6 +65,7 @@ test_that("Generator parameterizes author, email, and license_holder with sensib
 })
 
 test_that("Generator unloads temporary roxygenize namespace and supports immediate same-session install", {
+  skip_on_cran()
   wsdl_path <- test_path("testdata/valid_wsdls/MultiService.xml")
   work_dir <- tempfile("soapr_gen_install_")
   lib_dir <- tempfile("soapr_gen_lib_")
@@ -254,7 +255,7 @@ test_that("Generator sanitizes R reserved words and hyphenated identifiers while
   expect_identical(pkg_dir, file.path(work_dir, pkg_name))
 
   # Generated package must parse and pass R CMD check cleanly
-  if (requireNamespace("rcmdcheck", quietly = TRUE)) {
+  if (identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("rcmdcheck", quietly = TRUE)) {
     check_out <- tempfile("soapr_reserved_chk_")
     dir.create(check_out, recursive = TRUE)
     on.exit(unlink(check_out, recursive = TRUE), add = TRUE)
