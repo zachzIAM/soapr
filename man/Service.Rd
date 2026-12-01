@@ -12,8 +12,9 @@ Service Class
 Coordinates WSDL parsing, port selection, schema inspection, and the
 \code{\link{Factory}} and \code{\link{Client}} for a SOAP service.
 
-For multi-namespace WSDLs, use \code{print(svc$factory)} to list discovered
-namespaces and types, \code{svc$describe_type("Order")} for unique types, or
+For multi-namespace WSDLs, use \code{svc$list_namespaces()} or
+\code{print(svc$factory)} to inspect discovered namespaces and types,
+\code{svc$describe_type("Order")} for unique types, or
 \code{svc$describe_type("Header", ns = "urn:billing")} /
 \code{svc$describe_type("{urn:billing}Header")} for colliding names.
 }
@@ -46,6 +47,7 @@ writeLines(c(
   '</definitions>'
 ), tmp)
 svc <- soap_client(tmp)
+svc$list_namespaces()
 svc$describe_operation("GetOrder")
 svc$describe_type("Order")
 unlink(tmp)
@@ -72,6 +74,7 @@ unlink(tmp)
 \item \href{#method-Service-new}{\code{Service$new()}}
 \item \href{#method-Service-list_services}{\code{Service$list_services()}}
 \item \href{#method-Service-list_ports}{\code{Service$list_ports()}}
+\item \href{#method-Service-list_namespaces}{\code{Service$list_namespaces()}}
 \item \href{#method-Service-print}{\code{Service$print()}}
 \item \href{#method-Service-describe_operation}{\code{Service$describe_operation()}}
 \item \href{#method-Service-describe_type}{\code{Service$describe_type()}}
@@ -162,6 +165,20 @@ List all available ports for the current service.
 
 \subsection{Returns}{
 A character vector of port names.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Service-list_namespaces"></a>}}
+\if{latex}{\out{\hypertarget{method-Service-list_namespaces}{}}}
+\subsection{Method \code{list_namespaces()}}{
+List discovered schema target namespaces mapped by preferred prefix.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Service$list_namespaces()}\if{html}{\out{</div>}}
+}
+
+\subsection{Returns}{
+A named character vector of namespace URIs keyed by prefix
+(or \code{""} when unbound).
 }
 }
 \if{html}{\out{<hr>}}

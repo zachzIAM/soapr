@@ -38,6 +38,7 @@
 #'   '</definitions>'
 #' ), tmp)
 #' factory <- Factory$new(WSDLParser$new(tmp))
+#' factory$list_namespaces()
 #'
 #' # Unambiguous bare name
 #' order <- factory$create("Order", Id = "ORD-1")
@@ -270,6 +271,14 @@ Factory <- R6::R6Class(
         return(unique(vapply(cands, `[[`, character(1), "key")))
       }
       return(names(self$types))
+    },
+
+    #' @description
+    #' List discovered schema target namespaces mapped by preferred prefix.
+    #' @return A named character vector of namespace URIs keyed by prefix
+    #'   (or \code{""} when unbound).
+    list_namespaces = function() {
+      soap_list_namespaces(self$types)
     },
 
     #' @description

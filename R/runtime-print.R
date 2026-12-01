@@ -206,9 +206,7 @@ soap_print_factory_summary <- function(
     character(0)
   }
   loc_counts <- if (n_entries > 0L) table(loc_names) else table(character(0))
-  ns_vals <- unique(unlist(lapply(entries, function(e) {
-    if (soap_is_nonempty_scalar(e$ns)) e$ns else NULL
-  }), use.names = FALSE))
+  ns_map <- soap_list_namespaces(reg)
 
   format_label <- function(e) {
     ctor <- if (!is.null(constructor_map) && e$key %in% names(constructor_map)) {
@@ -234,19 +232,21 @@ soap_print_factory_summary <- function(
   element_names <- labels[kinds == "element"]
 
   cat(title, "\n", sep = "")
-  if (length(ns_vals) == 1L) {
-    cat(sprintf("  Namespace: %s\n", ns_vals[1L]))
-  } else if (length(ns_vals) > 1L) {
+  if (length(ns_map) == 1L) {
+    cat(sprintf("  Namespace: %s\n", unname(ns_map[1L])))
+  } else if (length(ns_map) > 1L) {
+    ns_pfxs <- names(ns_map)
     ns_labels <- vapply(
-      ns_vals,
-      function(u) {
-        pfx <- soap_preferred_ns_prefix(u, reg)
-        if (soap_is_nonempty_scalar(pfx)) sprintf("%s=%s", pfx, u) else u
+      seq_along(ns_map),
+      function(i) {
+        pfx <- if (!is.null(ns_pfxs)) ns_pfxs[[i]] else ""
+        uri <- unname(ns_map[[i]])
+        if (nzchar(pfx)) sprintf("%s=%s", pfx, uri) else uri
       },
       character(1),
       USE.NAMES = FALSE
     )
-    cat(sprintf("  Namespaces (%d): %s\n", length(ns_vals), paste(ns_labels, collapse = ", ")))
+    cat(sprintf("  Namespaces (%d): %s\n", length(ns_map), paste(ns_labels, collapse = ", ")))
   }
   cat(sprintf(
     "  Types: %d (%d complex, %d simple, %d element)\n",

@@ -23,7 +23,8 @@ available port).}
 \value{
 A \code{\link{Service}} instance exposing \code{$client},
 \code{$factory}, \code{$list_services()}, \code{$list_ports()},
-\code{$describe_operation()}, and \code{$describe_type()}.
+\code{$list_namespaces()}, \code{$describe_operation()}, and
+\code{$describe_type()}.
 }
 \description{
 Convenience wrapper around \code{\link{Service}$new()} that parses a WSDL

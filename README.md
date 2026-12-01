@@ -183,15 +183,21 @@ client$CreateOrder(Order = order)
 
 When imported schemas define identically named types in different
 namespaces (such as `billing:Header` vs. `shipping:Header`), unambiguous
-types keep bare names (`"Order"`) while colliding names can be inspected
-(`print(svc$factory)`, `svc$describe_type()`) and targeted explicitly:
+types keep bare names (`"Order"`) while colliding names can be
+discovered with `list_namespaces()`, inspected via `print()` /
+`describe_type()`, and targeted explicitly:
 
 ``` r
+# Programmatically inspect discovered namespaces (named prefix -> URI pairs)
+svc$list_namespaces()
+svc$factory$list_namespaces()
+
 # Dynamic client: disambiguate via ns =, "{ns}local", or "prefix:local"
 bill_hdr <- svc$factory$create("Header", ns = "urn:example:billing", InvoiceId = "INV-1")
 ship_hdr <- svc$factory$create("{urn:example:shipping}Header", Carrier = "DHL")
 
-# Static generated client: unambiguous bare names + deterministic prefixed constructors
+# Static generated client: discover namespaces & call deterministic constructors
+client$types$list_namespaces()
 s_order <- client$types$Order(Billing = client$types$bill_Header(InvoiceId = "INV-1"))
 ```
 
