@@ -1,3 +1,8 @@
+# soapr 1.4.1 (2026-12-01)
+
+### Bug Fixes
+- unload temporary pkgload namespace after Generator() (28f7d33)
+
 # soapr 1.4.0 (2026-11-30)
 
 ### Features
