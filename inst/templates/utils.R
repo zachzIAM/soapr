@@ -89,10 +89,7 @@ resolve_static_factory_ctor <- function(
   NULL
 }
 
-static_instantiate_complex <- function(factory, schema) {
-  if (is.null(factory)) {
-    return(NULL)
-  }
+static_make_ctor_cache <- function(factory, schema = NULL) {
   factory_names <- names(factory)
   raw_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
     get(".soapr_type_constructors", inherits = TRUE)
@@ -100,23 +97,49 @@ static_instantiate_complex <- function(factory, schema) {
     NULL
   }
   ctor_map <- if (length(raw_map) > 0L) as.list(raw_map) else NULL
+  ctor_cache <- new.env(hash = TRUE, parent = emptyenv())
+  function(t_name, cand = NULL) {
+    if (!is.character(t_name) || length(t_name) != 1L || is.na(t_name) || !nzchar(t_name)) {
+      return(resolve_static_factory_ctor(
+        factory,
+        t_name,
+        schema = schema,
+        cand = cand,
+        factory_names = factory_names,
+        ctor_map = ctor_map
+      ))
+    }
+    hit <- ctor_cache[[t_name]]
+    if (is.null(hit)) {
+      resolved <- resolve_static_factory_ctor(
+        factory,
+        t_name,
+        schema = schema,
+        cand = cand,
+        factory_names = factory_names,
+        ctor_map = ctor_map
+      )
+      hit <- if (is.null(resolved)) "" else resolved
+      assign(t_name, hit, envir = ctor_cache)
+    }
+    if (nzchar(hit)) hit else NULL
+  }
+}
+
+static_instantiate_complex <- function(factory, schema) {
+  if (is.null(factory)) {
+    return(NULL)
+  }
+  cached_ctor <- static_make_ctor_cache(factory, schema)
   function(t_name, obj, cand = NULL) {
     if (is.null(cand)) {
       cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
     }
-    ctor <- resolve_static_factory_ctor(
-      factory,
-      t_name,
-      schema = schema,
-      cand = cand,
-      factory_names = factory_names,
-      ctor_map = ctor_map
-    )
-    if (
-      !is.null(ctor) &&
-        !is.null(cand) &&
-        identical(cand$def$kind, "complex")
-    ) {
+    if (is.null(cand) || !identical(cand$def$kind, "complex")) {
+      return(NULL)
+    }
+    ctor <- cached_ctor(t_name, cand)
+    if (!is.null(ctor)) {
       return(do.call(factory[[ctor]], obj))
     }
     NULL
@@ -127,22 +150,9 @@ static_instantiate_leaf <- function(factory, schema = NULL) {
   if (is.null(factory)) {
     return(NULL)
   }
-  factory_names <- names(factory)
-  raw_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
-    get(".soapr_type_constructors", inherits = TRUE)
-  } else {
-    NULL
-  }
-  ctor_map <- if (length(raw_map) > 0L) as.list(raw_map) else NULL
+  cached_ctor <- static_make_ctor_cache(factory, schema)
   function(t_name, converted, cand = NULL) {
-    ctor <- resolve_static_factory_ctor(
-      factory,
-      t_name,
-      schema = schema,
-      cand = cand,
-      factory_names = factory_names,
-      ctor_map = ctor_map
-    )
+    ctor <- cached_ctor(t_name, cand)
     if (!is.null(ctor)) {
       arg_names <- names(formals(factory[[ctor]]))
       if (length(arg_names) > 0L) {
@@ -246,5 +256,16 @@ check_soap_type <- function(obj, expected_type, arg_name, call = parent.frame())
 #' @export
 print.soap_object <- function(x, ...) {
   soap_print_object(x)
+  invisible(x)
+}
+
+#' Print a SOAP Value
+#'
+#' @param x A \code{soap_value} instance.
+#' @param ... Additional arguments (unused).
+#' @return Invisibly returns \code{x}.
+#' @export
+print.soap_value <- function(x, ...) {
+  soap_print_value(x)
   invisible(x)
 }

@@ -578,3 +578,32 @@ soap_print_object <- function(x) {
   }))
   invisible(x)
 }
+
+soap_print_value <- function(x) {
+  soap_type <- attr(x, "soap_type")
+  soap_ns <- attr(x, "soap_ns")
+  type_label <- if (!is.null(soap_type) && length(soap_type) == 1L && !is.na(soap_type) && nzchar(soap_type)) {
+    soap_type
+  } else {
+    "unknown"
+  }
+
+  raw_val <- x
+  rem_cls <- setdiff(oldClass(raw_val), "soap_value")
+  class(raw_val) <- if (length(rem_cls) > 0L) rem_cls else NULL
+  attr(raw_val, "soap_type") <- NULL
+  attr(raw_val, "soap_ns") <- NULL
+  val_txt <- soap_format_object_value(raw_val)
+
+  cli::cat_line(cli::cli_fmt({
+    header <- paste(
+      cli::style_bold(soap_escape_cli_braces(sprintf("<soap_value: %s>", type_label))),
+      soap_escape_cli_braces(val_txt)
+    )
+    cli::cli_text(header)
+    if (soap_is_nonempty_scalar(soap_ns)) {
+      cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(soap_cli_row("Namespace: ", soap_ns), " ")))
+    }
+  }))
+  invisible(x)
+}

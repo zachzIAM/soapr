@@ -56,6 +56,9 @@ TypeFactory <- R6::R6Class(
       {{#is_complex}}
       class(obj) <- c("soap_object", "list")
       {{/is_complex}}
+      {{^is_complex}}
+      class(obj) <- c("soap_value", oldClass(obj))
+      {{/is_complex}}
       attr(obj, "soap_type") <- "{{{name}}}"
       {{#has_ns}}
       attr(obj, "soap_ns") <- "{{{soap_ns}}}"
