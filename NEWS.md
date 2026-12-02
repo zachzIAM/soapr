@@ -1,3 +1,8 @@
+# soapr 1.9.0 (2026-12-02)
+
+### Features
+- add soap_value class/printer and cache type-invariant lookups (#87) (9dfe37b)
+
 # soapr (development version)
 
 ### Features
