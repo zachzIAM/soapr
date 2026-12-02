@@ -358,16 +358,18 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       )
       dyn_cond11 <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), soap_fault = function(e) e)
       stat_cond11 <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), soap_fault = function(e) e)
-      expect_s3_class(dyn_cond11, c("soap_fault", "error", "condition"))
-      expect_s3_class(stat_cond11, c("soap_fault", "error", "condition"))
+      expect_s3_class(dyn_cond11, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
+      expect_s3_class(stat_cond11, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
       expect_identical(dyn_cond11$code, "soap:Client")
       expect_identical(dyn_cond11$reason, "Invalid request")
       expect_identical(dyn_cond11$detail, "Field version missing")
       expect_identical(dyn_cond11$soap_version, "1.1")
       expect_null(dyn_cond11$subcode)
-      expect_identical(dyn_cond11, stat_cond11)
+      for (fld in c("code", "subcode", "reason", "detail", "soap_version", "message")) {
+        expect_identical(dyn_cond11[[fld]], stat_cond11[[fld]])
+      }
       expect_match(stat_cond11$message, "SOAP Fault: \\[soap:Client\\] Invalid request")
-      expect_match(stat_cond11$message, "Detail: Field version missing")
+      expect_match(conditionMessage(stat_cond11), "Detail: Field version missing")
 
       fault12_xml <- paste0(
         '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">',
@@ -385,14 +387,16 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       )
       dyn_cond12 <- tryCatch(svc$client$SubmitItem(Payload = dyn_empty_payload), soap_fault = function(e) e)
       stat_cond12 <- tryCatch(stat_client$SubmitItem(Payload = stat_empty_payload), soap_fault = function(e) e)
-      expect_s3_class(dyn_cond12, c("soap_fault", "error", "condition"))
-      expect_s3_class(stat_cond12, c("soap_fault", "error", "condition"))
+      expect_s3_class(dyn_cond12, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
+      expect_s3_class(stat_cond12, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
       expect_identical(dyn_cond12$code, "env:Sender")
       expect_identical(dyn_cond12$subcode, "tns:InvalidPayload")
       expect_identical(dyn_cond12$reason, "Bad payload")
       expect_identical(dyn_cond12$detail, "Bad TagItem")
       expect_identical(dyn_cond12$soap_version, "1.2")
-      expect_identical(dyn_cond12, stat_cond12)
+      for (fld in c("code", "subcode", "reason", "detail", "soap_version", "message")) {
+        expect_identical(dyn_cond12[[fld]], stat_cond12[[fld]])
+      }
       expect_identical(svc$client$last_request, stat_client$last_request)
       expect_identical(svc$client$last_response$response, stat_client$last_response$response)
       expect_s3_class(svc$client$last_response$xml, "xml_document")
@@ -468,7 +472,14 @@ test_that("dynamic and static clients achieve full request, deserialization, and
       )
       svc_cfg$client$SubmitItem(Payload = dyn_empty_payload)
       stat_cfg$SubmitItem(Payload = stat_empty_payload)
-      expect_identical(dyn_cfg_req$options, stat_cfg_req$options)
+      expect_identical(dyn_cfg_req$options$cookiejar, svc_cfg$client$cookie_file)
+      expect_identical(stat_cfg_req$options$cookiejar, stat_cfg$cookie_file)
+      expect_false(identical(dyn_cfg_req$options$cookiejar, stat_cfg_req$options$cookiejar))
+      dyn_opts <- dyn_cfg_req$options
+      stat_opts <- stat_cfg_req$options
+      dyn_opts[c("cookiejar", "cookiefile")] <- NULL
+      stat_opts[c("cookiejar", "cookiefile")] <- NULL
+      expect_identical(dyn_opts, stat_opts)
       expect_identical(svc_cfg$client$last_request$headers, stat_cfg$last_request$headers)
       expect_identical(stat_cfg$last_request$headers[["X-Client-Mode"]], "parity")
     })

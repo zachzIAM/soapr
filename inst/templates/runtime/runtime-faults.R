@@ -72,29 +72,39 @@ soap_abort_response <- function(
   )
 }
 
-soap_fault_condition <- function(
+soap_abort_fault <- function(
   code = NA_character_,
   reason = NA_character_,
   detail = NULL,
   subcode = NULL,
   soap_version = NA_character_,
-  call = NULL
+  call = parent.frame()
 ) {
-  msg <- sprintf("SOAP Fault: [%s] %s", code, reason)
-  if (!is.null(detail) && length(detail) == 1L && !is.na(detail) && nzchar(detail)) {
-    msg <- paste0(msg, "\nDetail: ", detail)
+  is_present <- function(x) {
+    !is.null(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   }
-  structure(
-    list(
-      message = msg,
-      call = call,
-      code = code,
-      subcode = subcode,
-      reason = reason,
-      detail = detail,
-      soap_version = soap_version
-    ),
-    class = c("soap_fault", "soapr_error", "error", "condition")
+  code_str <- if (!is.null(code) && length(code) == 1L && !is.na(code)) as.character(code) else "NA"
+  reason_str <- if (!is.null(reason) && length(reason) == 1L && !is.na(reason)) as.character(reason) else "NA"
+  bullets <- character(0)
+  if (is_present(detail)) {
+    bullets <- c(bullets, "x" = paste0("Detail: ", detail))
+  }
+  if (is_present(subcode)) {
+    bullets <- c(bullets, "i" = paste0("Subcode: ", subcode))
+  }
+  if (is_present(soap_version)) {
+    bullets <- c(bullets, "i" = paste0("SOAP version: ", soap_version))
+  }
+
+  soap_abort(
+    soap_escape_cli_braces(c(sprintf("SOAP Fault: [%s] %s", code_str, reason_str), bullets)),
+    class = "soap_fault",
+    code = code,
+    subcode = subcode,
+    reason = reason,
+    detail = detail,
+    soap_version = soap_version,
+    call = call
   )
 }
 
@@ -187,7 +197,11 @@ soap_parse_fault <- function(fault_node, ns = NULL) {
   )
 }
 
-soap_handle_fault <- function(response, deserialize_fn = soap_deserialize_response) {
+soap_handle_fault <- function(
+  response,
+  deserialize_fn = soap_deserialize_response,
+  call = parent.frame()
+) {
   doc <- tryCatch(
     deserialize_fn(response),
     error = function(e) NULL
@@ -218,14 +232,14 @@ soap_handle_fault <- function(response, deserialize_fn = soap_deserialize_respon
 
   if (!is_xml_missing(fault_node)) {
     fault <- soap_parse_fault(fault_node, ns = ns)
-    stop(soap_fault_condition(
+    soap_abort_fault(
       code = fault$code,
       reason = fault$reason,
       detail = fault$detail,
       subcode = fault$subcode,
       soap_version = fault$soap_version,
-      call = NULL
-    ))
+      call = call
+    )
   }
 
   httr2::resp_check_status(response)

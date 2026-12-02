@@ -99,7 +99,9 @@ Initialize the Service.
   cache_dir = NULL,
   cache_ttl = Inf,
   force_refresh = FALSE,
-  schema_loader = NULL
+  schema_loader = NULL,
+  persist_cookies = TRUE,
+  cookie_file = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -137,6 +139,11 @@ re-fetch remote WSDL/XSD documents (default: \code{FALSE}).}
 
 \item{\code{schema_loader}}{Optional function taking a URI/path and returning an
 \code{xml_document} or XML string for external schema resolution.}
+
+\item{\code{persist_cookies}}{Logical; if \code{TRUE}, preserve HTTP session cookies across
+requests on the underlying \code{\link{Client}} (default: \code{TRUE}).}
+
+\item{\code{cookie_file}}{Optional path to a Netscape cookie jar file (default: \code{NULL}).}
 }
 \if{html}{\out{</div>}}
 }

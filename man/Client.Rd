@@ -86,6 +86,10 @@ unlink(tmp)
 \item{\code{last_response}}{List with raw response and parsed XML of the most recent response.}
 
 \item{\code{verbose}}{Logical, whether to print debug info.}
+
+\item{\code{persist_cookies}}{Logical, whether to preserve HTTP session cookies across requests.}
+
+\item{\code{cookie_file}}{File path to the per-client cookie jar when \code{persist_cookies = TRUE}.}
 }
 \if{html}{\out{</div>}}
 }
@@ -95,6 +99,7 @@ unlink(tmp)
 \item \href{#method-Client-new}{\code{Client$new()}}
 \item \href{#method-Client-add_header}{\code{Client$add_header()}}
 \item \href{#method-Client-clear_headers}{\code{Client$clear_headers()}}
+\item \href{#method-Client-clear_cookies}{\code{Client$clear_cookies()}}
 \item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
 \item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
 \item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
@@ -115,7 +120,9 @@ Initialize the Client.
   factory = NULL,
   transport = httr2::req_perform,
   verbose = FALSE,
-  config = NULL
+  config = NULL,
+  persist_cookies = TRUE,
+  cookie_file = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -134,6 +141,13 @@ Initialize the Client.
 \item{\code{verbose}}{Logical, whether to print debug info (default: FALSE).}
 
 \item{\code{config}}{Optional \code{httr2} request modifier function or configuration list (default: NULL).}
+
+\item{\code{persist_cookies}}{Logical; if \code{TRUE}, persist HTTP session cookies across
+requests on this client using \code{httr2::req_cookie_preserve()} (default: \code{TRUE}).}
+
+\item{\code{cookie_file}}{Optional path to a Netscape cookie jar file; when \code{NULL} and
+\code{persist_cookies = TRUE}, a dedicated temporary cookie file is created per client
+and removed on finalization (default: \code{NULL}).}
 }
 \if{html}{\out{</div>}}
 }
@@ -164,6 +178,19 @@ Clear all attached SOAP headers.
 \if{html}{\out{<div class="r">}}\preformatted{Client$clear_headers()}\if{html}{\out{</div>}}
 }
 
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Client-clear_cookies"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-clear_cookies}{}}}
+\subsection{Method \code{clear_cookies()}}{
+Clear any persisted HTTP session cookies stored for this client.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{Client$clear_cookies()}\if{html}{\out{</div>}}
+}
+
+\subsection{Returns}{
+Invisibly returns \code{self}.
+}
 }
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-add_operation_method"></a>}}
@@ -210,13 +237,15 @@ The result of the operation.
 \subsection{Method \code{handle_fault()}}{
 Handle SOAP Faults.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$handle_fault(response)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Client$handle_fault(response, call = parent.frame())}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{response}}{An \code{httr2_response} object.}
+
+\item{\code{call}}{Execution environment used for error call attribution.}
 }
 \if{html}{\out{</div>}}
 }

@@ -26,6 +26,12 @@ Client <- R6::R6Class(
     last_request = NULL,
     #' @field last_response List with raw response and parsed XML of the most recent response.
     last_response = NULL,
+    #' @field verbose Logical, whether to emit diagnostic request and response messages.
+    verbose = FALSE,
+    #' @field persist_cookies Logical, whether to preserve HTTP session cookies across requests.
+    persist_cookies = TRUE,
+    #' @field cookie_file File path to the per-client cookie jar when \code{persist_cookies = TRUE}.
+    cookie_file = NULL,
 
     #' @description
     #' Initialize the client.
@@ -34,7 +40,30 @@ Client <- R6::R6Class(
     #' @param port The port name to use. defaults to the first available.
     #' @param config Request modifier function or \code{httr2} configuration list.
     #' @param transport Transport function taking an \code{httr2_request} (default: \code{httr2::req_perform}).
-    initialize = function(url = NULL, service = NULL, port = NULL, config = NULL, transport = httr2::req_perform) {
+    #' @param verbose Logical, whether to emit diagnostic request and response messages (default: FALSE).
+    #' @param persist_cookies Logical; if \code{TRUE}, preserve HTTP session cookies across
+    #'   requests on this client using \code{httr2::req_cookie_preserve()} (default: \code{TRUE}).
+    #' @param cookie_file Optional path to a Netscape cookie jar file; when \code{NULL} and
+    #'   \code{persist_cookies = TRUE}, a dedicated temporary cookie file is created per client
+    #'   and removed on finalization (default: \code{NULL}).
+    initialize = function(
+      url = NULL,
+      service = NULL,
+      port = NULL,
+      config = NULL,
+      transport = httr2::req_perform,
+      verbose = FALSE,
+      persist_cookies = TRUE,
+      cookie_file = NULL
+    ) {
+      if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
+        soap_abort("{.arg verbose} must be {.code TRUE} or {.code FALSE}.", call = parent.frame())
+      }
+      jar <- soap_init_cookie_jar(
+        persist_cookies = persist_cookies,
+        cookie_file = cookie_file,
+        call = parent.frame()
+      )
       services_meta <- .soapr_services_meta
 
       # Select Service
@@ -65,13 +94,17 @@ Client <- R6::R6Class(
         }
         self$port_name <- port
       }
-      
+
       self$port_def <- service_def$ports[[self$port_name]]
 
       if (is.null(url)) url <- self$port_def$location
       self$url <- url
       self$config <- config
       self$transport <- if (is.null(transport)) httr2::req_perform else transport
+      self$verbose <- verbose
+      self$persist_cookies <- isTRUE(persist_cookies)
+      self$cookie_file <- jar$path
+      private$owns_cookie_file <- jar$owned
       self$types <- TypeFactory$new()
       self$last_request <- NULL
       self$last_response <- NULL
@@ -89,6 +122,14 @@ Client <- R6::R6Class(
     #' Clear all attached SOAP headers.
     clear_headers = function() {
       self$headers <- list()
+      invisible(self)
+    },
+
+    #' @description
+    #' Clear any persisted HTTP session cookies stored for this client.
+    #' @return Invisibly returns \code{self}.
+    clear_cookies = function() {
+      soap_clear_cookie_jar(self$cookie_file)
       invisible(self)
     },
 
@@ -136,6 +177,12 @@ Client <- R6::R6Class(
     {{/operations}}
   ),
   private = list(
+    owns_cookie_file = FALSE,
+    finalize = function() {
+      if (isTRUE(private$owns_cookie_file)) {
+        soap_clear_cookie_jar(self$cookie_file)
+      }
+    },
     call_operation = function(op_name, input_element, args) {
       op_meta <- self$port_def$operations[[op_name]]
       if (is.null(op_meta)) {
@@ -190,12 +237,21 @@ Client <- R6::R6Class(
 
       action_val <- if (is.null(action) || length(action) != 1L || is.na(action)) "" else action
       body_xml <- as.character(envelope)
+      if (isTRUE(self$verbose)) {
+        soap_log_request(
+          soap_version = soap_version,
+          endpoint = self$url,
+          action = action_val,
+          body_xml = body_xml
+        )
+      }
       req <- build_request(
         url = self$url,
         action = action_val,
         soap_version = soap_version,
         body_xml = body_xml,
         config = self$config,
+        cookie_path = self$cookie_file,
         call = parent.frame()
       )
       req_headers <- unclass(req$headers)
@@ -218,8 +274,11 @@ Client <- R6::R6Class(
         xml = parsed_xml
       )
 
-      handle_fault(response)
+      handle_fault(response, call = parent.frame())
       content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response, call = parent.frame())
+      if (isTRUE(self$verbose)) {
+        soap_log_response(soap_version = soap_version, response = response, content = content)
+      }
       out_elem <- soap_first_nonempty(op_meta$output_element_qname, op_meta$output_element)
       extract_response_object(content, schema, self$types, output_element = out_elem)
     }
@@ -229,11 +288,35 @@ Client <- R6::R6Class(
 #' Create Client
 #' @param url The service endpoint URL. Defaults to the WSDL location.
 #' @param service The service name to use. Defaults to first available.
-#' @param port The port name to use. Defaults to first available. 
+#' @param port The port name to use. Defaults to first available.
 #' @param config Request modifier function or \code{httr2} configuration list (e.g., timeouts, auth).
 #' @param transport Custom transport function taking an \code{httr2_request} (default: \code{httr2::req_perform}).
+#' @param verbose Logical, whether to emit diagnostic request and response messages (default: FALSE).
+#' @param persist_cookies Logical; if \code{TRUE}, preserve HTTP session cookies across
+#'   requests on this client using \code{httr2::req_cookie_preserve()} (default: \code{TRUE}).
+#' @param cookie_file Optional path to a Netscape cookie jar file; when \code{NULL} and
+#'   \code{persist_cookies = TRUE}, a dedicated temporary cookie file is created per client
+#'   and removed on finalization (default: \code{NULL}).
 #' @return A Client object.
 #' @export
-new_client <- function(url = NULL, service = NULL, port = NULL, config = NULL, transport = httr2::req_perform) {
-  Client$new(url = url, service = service, port = port, config = config, transport = transport)
+new_client <- function(
+  url = NULL,
+  service = NULL,
+  port = NULL,
+  config = NULL,
+  transport = httr2::req_perform,
+  verbose = FALSE,
+  persist_cookies = TRUE,
+  cookie_file = NULL
+) {
+  Client$new(
+    url = url,
+    service = service,
+    port = port,
+    config = config,
+    transport = transport,
+    verbose = verbose,
+    persist_cookies = persist_cookies,
+    cookie_file = cookie_file
+  )
 }

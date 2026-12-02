@@ -18,7 +18,8 @@ available port).}
 \item{...}{Additional arguments forwarded to \code{\link{Service}$new()}
 (such as \code{verbose}, \code{config}, \code{transport},
 \code{wsdl_config}, \code{wsdl_fetcher}, \code{cache_dir},
-\code{cache_ttl}, \code{force_refresh}, or \code{schema_loader}).}
+\code{cache_ttl}, \code{force_refresh}, \code{schema_loader},
+\code{persist_cookies}, or \code{cookie_file}).}
 }
 \value{
 A \code{\link{Service}} instance exposing \code{$client},

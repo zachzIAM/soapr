@@ -81,6 +81,9 @@ Service <- R6::R6Class(
     #'   re-fetch remote WSDL/XSD documents (default: \code{FALSE}).
     #' @param schema_loader Optional function taking a URI/path and returning an
     #'   \code{xml_document} or XML string for external schema resolution.
+    #' @param persist_cookies Logical; if \code{TRUE}, preserve HTTP session cookies across
+    #'   requests on the underlying \code{\link{Client}} (default: \code{TRUE}).
+    #' @param cookie_file Optional path to a Netscape cookie jar file (default: \code{NULL}).
     initialize = function(wsdl_path,
                           service_name = NULL,
                           port_name = NULL,
@@ -92,7 +95,9 @@ Service <- R6::R6Class(
                           cache_dir = NULL,
                           cache_ttl = Inf,
                           force_refresh = FALSE,
-                          schema_loader = NULL) {
+                          schema_loader = NULL,
+                          persist_cookies = TRUE,
+                          cookie_file = NULL) {
       effective_wsdl_fetcher <- if (!is.null(wsdl_fetcher)) wsdl_fetcher else transport
       self$wsdl <- WSDLParser$new(
         wsdl_path,
@@ -153,7 +158,9 @@ Service <- R6::R6Class(
         self$factory,
         transport = transport,
         verbose = verbose,
-        config = config
+        config = config,
+        persist_cookies = persist_cookies,
+        cookie_file = cookie_file
       )
     },
 
@@ -275,7 +282,8 @@ Service <- R6::R6Class(
 #' @param ... Additional arguments forwarded to \code{\link{Service}$new()}
 #'   (such as \code{verbose}, \code{config}, \code{transport},
 #'   \code{wsdl_config}, \code{wsdl_fetcher}, \code{cache_dir},
-#'   \code{cache_ttl}, \code{force_refresh}, or \code{schema_loader}).
+#'   \code{cache_ttl}, \code{force_refresh}, \code{schema_loader},
+#'   \code{persist_cookies}, or \code{cookie_file}).
 #' @return A \code{\link{Service}} instance exposing \code{$client},
 #'   \code{$factory}, \code{$list_services()}, \code{$list_ports()},
 #'   \code{$list_namespaces()}, \code{$describe_operation()}, and

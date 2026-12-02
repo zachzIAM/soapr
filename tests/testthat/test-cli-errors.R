@@ -196,6 +196,39 @@ test_that("soapr condition hierarchy covers type, wsdl, response, validation, an
   resp_mode$kind <- "non_xml"
   static_resp_err <- tryCatch(sc$Submit(Mode = "FAST"), error = function(e) e)
   expect_s3_class(static_resp_err, c("soap_response_error", "soapr_error"))
+
+  # SOAP faults with {braces} and caller attribution in dynamic & static clients
+  brace_fault_tx <- function(req) {
+    httr2::response(
+      status_code = 500L,
+      url = req$url,
+      headers = list("Content-Type" = "application/soap+xml; charset=utf-8"),
+      body = charToRaw(paste0(
+        '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">',
+        "<env:Body><env:Fault>",
+        "<env:Code><env:Value>{env:Sender}</env:Value>",
+        "<env:Subcode><env:Value>{rpc:Bad}</env:Value></env:Subcode></env:Code>",
+        '<env:Reason><env:Text xml:lang="en">Invalid {payload}</env:Text></env:Reason>',
+        "<env:Detail>Field {OrderId} missing</env:Detail>",
+        "</env:Fault></env:Body></env:Envelope>"
+      ))
+    )
+  }
+  svc_bf <- soap_client(wsdl_path, transport = brace_fault_tx)
+  dyn_bf <- tryCatch(svc_bf$client$Submit(Mode = "FAST"), error = function(e) e)
+  expect_s3_class(dyn_bf, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
+  expect_match(conditionMessage(dyn_bf), "\\{env:Sender\\}")
+  expect_match(conditionMessage(dyn_bf), "\\{payload\\}")
+  expect_match(conditionMessage(dyn_bf), "Subcode: \\{rpc:Bad\\}")
+  expect_match(conditionMessage(dyn_bf), "Detail: Field \\{OrderId\\} missing")
+  expect_match(paste(deparse(dyn_bf$call), collapse = ""), "Submit")
+
+  sc_bf <- ns_env$new_client(transport = brace_fault_tx)
+  stat_bf <- tryCatch(sc_bf$Submit(Mode = "FAST"), error = function(e) e)
+  expect_s3_class(stat_bf, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
+  expect_match(conditionMessage(stat_bf), "\\{payload\\}")
+  expect_match(conditionMessage(stat_bf), "Detail: Field \\{OrderId\\} missing")
+  expect_match(paste(deparse(stat_bf$call), collapse = ""), "Submit")
 })
 
 test_that("Runtime verbose logging, WSDL cache logging, and Generator messages use suppressible cli output", {
@@ -292,4 +325,28 @@ test_that("Runtime verbose logging, WSDL cache logging, and Generator messages u
   expect_match(gen_txt, "Generated.*LoudPkg")
   expect_silent(suppressMessages(gen$generate_package(pkg_dir, "SuppressedPkg", quiet = FALSE)))
   expect_silent(gen$generate_package(pkg_dir, "QuietPkg", quiet = TRUE))
+
+  # Generated static client verbose = TRUE / FALSE parity
+  skip_if_not_installed("pkgload")
+  pkgload::load_all(file.path(pkg_dir, "QuietPkg"), quiet = TRUE)
+  on.exit(try(pkgload::unload("QuietPkg"), silent = TRUE), add = TRUE, after = FALSE)
+  stat_ns <- asNamespace("QuietPkg")
+
+  stat_quiet <- stat_ns$new_client(transport = tx)
+  expect_false(stat_quiet$verbose)
+  expect_silent(stat_res_q <- stat_quiet$Ping(Msg = "hi"))
+  expect_identical(stat_res_q$Reply, "pong")
+
+  stat_verbose <- stat_ns$new_client(transport = tx, verbose = TRUE)
+  expect_true(stat_verbose$verbose)
+  stat_msgs <- testthat::capture_messages(stat_res_v <- stat_verbose$Ping(Msg = "hi"))
+  expect_identical(stat_res_v$Reply, "pong")
+  stat_combined <- paste(stat_msgs, collapse = "\n")
+  expect_match(stat_combined, "SOAP 1\\.1 request")
+  expect_match(stat_combined, "Request XML:")
+  expect_match(stat_combined, "SOAP 1\\.1 response")
+  expect_match(stat_combined, "Response XML:")
+  expect_silent(suppressMessages(stat_verbose$Ping(Msg = "hi")))
+  expect_error(stat_ns$new_client(transport = tx, verbose = NA), class = "soapr_error")
+  expect_error(Client$new(svc_quiet$wsdl, transport = tx, verbose = NA), class = "soapr_error")
 })
