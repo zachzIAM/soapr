@@ -39,9 +39,9 @@ packages** from a WSDL file/URL or to **interact dynamically** with SOAP
   `application/soap+xml; charset=utf-8; action="..."`) per port binding
   and parses SOAP 1.1 / 1.2 faults uniformly across dynamic and static
   clients.
-- **Type Safety & XSD Conversion**: Typed constructors, `match.arg()`
-  validation for enums, `xsd:date` (`Date`), UTC `xsd:dateTime`
-  (`POSIXct` with timezone offset normalization), `xsd:long`
+- **Type Safety & XSD Conversion**: Typed constructors,
+  `soap_validate_enum()` validation for enums, `xsd:date` (`Date`), UTC
+  `xsd:dateTime` (`POSIXct` with timezone offset normalization), `xsd:long`
   (`bit64::integer64`), `xsd:boolean`, and namespace-compliant
   `elementFormDefault` / `attributeFormDefault` serialization.
 - **WS-Security & Mockable `httr2` Transports**: Built-in
@@ -158,8 +158,9 @@ SOAP 1.2 envelope (`http://www.w3.org/2003/05/soap-envelope`) and sets
   nested structures and XML attributes cleanly; generated constructors
   track `soap_type`, `soap_attrs`, and (for `<xsd:simpleContent>`)
   `soap_simple_content` (`value` text plus attributes).
-- **Enumerations**: Simple type restrictions generate `match.arg()`
-  checks in static factories and runtime validation in `Client`.
+- **Enumerations**: Simple type restrictions generate
+  `soap_validate_enum()` checks in both generated `TypeFactory` and
+  dynamic `Factory` constructors, and runtime validation in `Client`.
 - **Dates & DateTimes**: `xsd:date` values parse to `Date`;
   `xsd:dateTime` values (including `Z` and numeric offsets such as
   `+02:00`) normalize to UTC `POSIXct`.

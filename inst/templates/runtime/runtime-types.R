@@ -501,6 +501,51 @@ soap_validate_enum <- function(val, choices, arg_name, call = parent.frame()) {
   invisible(val)
 }
 
+soap_enum_choices <- function(item_def, schema, allow_empty = FALSE) {
+  if (is.null(item_def)) {
+    return(NULL)
+  }
+  type_key <- soap_first_nonempty(item_def$type_qname, item_def$type)
+  if (!soap_is_nonempty_scalar(type_key)) {
+    return(NULL)
+  }
+  type_cand <- soap_resolve_candidate(type_key, schema = schema, domain = "types_first")
+  type_def <- if (!is.null(type_cand)) type_cand$def else NULL
+  if (!is.null(type_def) && identical(type_def$kind, "simple") && !is.null(type_def$values)) {
+    if (isTRUE(allow_empty) || length(type_def$values) > 0L) {
+      return(type_def$values)
+    }
+  }
+  NULL
+}
+
+soap_item_is_required <- function(item_def) {
+  if (is.null(item_def)) {
+    return(FALSE)
+  }
+  if (!is.null(item_def$use) && !is.na(item_def$use) && identical(item_def$use, "required")) {
+    return(TRUE)
+  }
+  if (!is.null(item_def$minOccurs) && !is.na(item_def$minOccurs)) {
+    min_occ <- suppressWarnings(as.integer(item_def$minOccurs))
+    if (length(min_occ) == 1L && !is.na(min_occ) && min_occ > 0L) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+soap_as_value <- function(x, type_name, ns = NULL) {
+  class(x) <- c("soap_value", oldClass(x))
+  if (soap_is_nonempty_scalar(type_name)) {
+    attr(x, "soap_type") <- type_name
+  }
+  if (soap_is_nonempty_scalar(ns)) {
+    attr(x, "soap_ns") <- ns
+  }
+  x
+}
+
 soap_abort_missing_type <- function(
   name,
   cands,

@@ -178,57 +178,35 @@ gen_build_types_view_model <- function(types) {
         validations <- c()
 
         process_enum <- function(item, item_def) {
-          type_key <- item$type_override %||%
-            if (!is.null(item_def)) soap_first_nonempty(item_def$type_qname, item_def$type) else NULL
-          if (!is.null(type_key)) {
-            type_cand <- soap_resolve_candidate(type_key, schema = reg, domain = "types_first")
-            type_def <- if (!is.null(type_cand)) type_cand$def else NULL
-            if (
-              !is.null(type_def) &&
-                type_def$kind == "simple" &&
-                !is.null(type_def$values)
-            ) {
-              vals_str <- paste(
-                sprintf('"%s"', gen_escape_r_string(type_def$values)),
-                collapse = ", "
-              )
-              choices_vec <- sprintf("c(%s)", vals_str)
+          enum_def <- if (!is.null(item$type_override)) {
+            list(type = item$type_override)
+          } else {
+            item_def
+          }
+          # Preserve exact generated constructor output for non-enum restrictions with character(0) values
+          choices <- soap_enum_choices(enum_def, reg, allow_empty = TRUE)
+          if (!is.null(choices)) {
+            vals_str <- paste(
+              sprintf('"%s"', gen_escape_r_string(choices)),
+              collapse = ", "
+            )
+            choices_vec <- sprintf("c(%s)", vals_str)
+            r_item_name <- gen_quote_r_ident(item$name)
 
-              is_optional <- TRUE
-              if (
-                !is.null(item_def) &&
-                  !is.null(item_def$use) &&
-                  !is.na(item_def$use) &&
-                  item_def$use == "required"
-              ) {
-                is_optional <- FALSE
-              }
-              if (
-                !is.null(item_def) &&
-                  !is.null(item_def$minOccurs) &&
-                  !is.na(item_def$minOccurs) &&
-                  as.integer(item_def$minOccurs) > 0
-              ) {
-                is_optional <- FALSE
-              }
-
-              r_item_name <- gen_quote_r_ident(item$name)
-
-              if (is_optional) {
-                item$arg <- sprintf("%s = NA", r_item_name)
-              } else {
-                item$arg <- r_item_name
-              }
-              validations <<- c(
-                validations,
-                sprintf(
-                  'soap_validate_enum(%s, %s, "%s")',
-                  r_item_name,
-                  choices_vec,
-                  gen_escape_r_string(item$name)
-                )
-              )
+            if (soap_item_is_required(item_def)) {
+              item$arg <- r_item_name
+            } else {
+              item$arg <- sprintf("%s = NA", r_item_name)
             }
+            validations <<- c(
+              validations,
+              sprintf(
+                'soap_validate_enum(%s, %s, "%s")',
+                r_item_name,
+                choices_vec,
+                gen_escape_r_string(item$name)
+              )
+            )
           }
           item
         }
