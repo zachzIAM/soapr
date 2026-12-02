@@ -36,12 +36,14 @@ test_that("Dynamic Client support for multiple ports", {
   # 3. Initialize with invalid port
   expect_error(
     Service$new(wsdl_path, port_name = "InvalidPort"),
-    "Port 'InvalidPort' not found"
+    'Port "InvalidPort" not found',
+    class = "soap_wsdl_error"
   )
 
   # 4. Initialize with invalid service
   expect_error(
     Service$new(wsdl_path, service_name = "InvalidService"),
-    "Service 'InvalidService' not found"
+    'Service "InvalidService" not found',
+    class = "soap_wsdl_error"
   )
 })

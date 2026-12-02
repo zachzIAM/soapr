@@ -41,18 +41,29 @@ Client <- R6::R6Class(
       if (is.null(service)) {
         self$service_name <- names(services_meta)[1]
       } else {
-        if (!service %in% names(services_meta)) stop("Service not found")
+        if (!service %in% names(services_meta)) {
+          soap_abort_wsdl(
+            "Service {.val {service}} not found.",
+            call = parent.frame()
+          )
+        }
         self$service_name <- service
       }
-      
+
       service_def <- services_meta[[self$service_name]]
-      
+
       # Select Port
       if (is.null(port)) {
         self$port_name <- names(service_def$ports)[1]
       } else {
-         if (!port %in% names(service_def$ports)) stop("Port not found")
-         self$port_name <- port
+        if (!port %in% names(service_def$ports)) {
+          svc_nm <- self$service_name
+          soap_abort_wsdl(
+            "Port {.val {port}} not found in service {.val {svc_nm}}.",
+            call = parent.frame()
+          )
+        }
+        self$port_name <- port
       }
       
       self$port_def <- service_def$ports[[self$port_name]]
@@ -128,7 +139,11 @@ Client <- R6::R6Class(
     call_operation = function(op_name, input_element, args) {
       op_meta <- self$port_def$operations[[op_name]]
       if (is.null(op_meta)) {
-        stop(sprintf("Operation '%s' is not supported by port '%s'", op_name, self$port_name))
+        p_nm <- self$port_name
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf("Operation '%s' is not supported by port '%s'.", op_name, p_nm)),
+          call = parent.frame()
+        )
       }
       action <- op_meta$action
 
@@ -180,7 +195,8 @@ Client <- R6::R6Class(
         action = action_val,
         soap_version = soap_version,
         body_xml = body_xml,
-        config = self$config
+        config = self$config,
+        call = parent.frame()
       )
       req_headers <- unclass(req$headers)
       attr(req_headers, "redact") <- NULL
@@ -203,7 +219,7 @@ Client <- R6::R6Class(
       )
 
       handle_fault(response)
-      content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response)
+      content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response, call = parent.frame())
       out_elem <- soap_first_nonempty(op_meta$output_element_qname, op_meta$output_element)
       extract_response_object(content, schema, self$types, output_element = out_elem)
     }

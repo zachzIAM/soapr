@@ -52,7 +52,8 @@ test_that("Static Client Generator support for multiple ports", {
   # 3. Invalid Port
   expect_error(
     CountryInfoPkg::new_client(port = "InvalidPort"),
-    "Port not found"
+    'Port "InvalidPort" not found',
+    class = "soap_wsdl_error"
   )
 
   # 4. Check Operation Support (both ports support same ops so this is harder to test failure on)

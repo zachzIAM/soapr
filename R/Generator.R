@@ -66,13 +66,18 @@ Generator <- R6::R6Class(
     #' @param author The package author name for DESCRIPTION.
     #' @param email The package maintainer email for DESCRIPTION.
     #' @param license_holder The copyright holder name for LICENSE.
+    #' @param quiet Logical; if \code{TRUE}, suppress progress messages during package generation.
     generate_package = function(
       path,
       package_name,
       author = "Package Author",
       email = "author@example.com",
-      license_holder = paste(package_name, "authors")
+      license_holder = paste(package_name, "authors"),
+      quiet = FALSE
     ) {
+      if (!is.logical(quiet) || length(quiet) != 1L || is.na(quiet)) {
+        soap_abort("{.arg quiet} must be {.code TRUE} or {.code FALSE}.")
+      }
       # Create directories
       pkg_path <- file.path(path, package_name)
       if (!dir.exists(pkg_path)) {
@@ -80,6 +85,20 @@ Generator <- R6::R6Class(
       }
       if (!dir.exists(file.path(pkg_path, "R"))) {
         dir.create(file.path(pkg_path, "R"), recursive = TRUE)
+      }
+
+      if (!quiet) {
+        services <- self$wsdl$get_services()
+        n_svcs <- length(services)
+        n_ports <- sum(vapply(services, function(s) length(s$ports), integer(1)))
+        n_ops <- length(private$collect_all_operations())
+        n_types <- length(self$wsdl$get_type_definitions())
+        cli::cli_alert_info(
+          paste0(
+            "Generating {.pkg {package_name}} ({n_svcs} service(s), {n_ports} port(s), ",
+            "{n_ops} operation(s), {n_types} schema definition(s))..."
+          )
+        )
       }
 
       # Create DESCRIPTION
@@ -110,16 +129,19 @@ Generator <- R6::R6Class(
       self$write_detached_documentation(pkg_path)
 
       # Document package
-      self$write_documentation(pkg_path)
+      self$write_documentation(pkg_path, quiet = quiet)
 
       # Inform user
-      message(paste("Package generated at:", pkg_path))
+      if (!quiet) {
+        cli::cli_alert_success("Generated {.pkg {package_name}} at {.path {pkg_path}}")
+      }
     },
 
     #' @description
     #' Generate package documentation.
     #' @param path The package directory path.
-    write_documentation = function(path) {
+    #' @param quiet Logical; if \code{TRUE}, suppress roxygen2 output messages.
+    write_documentation = function(path, quiet = FALSE) {
       desc_path <- file.path(path, "DESCRIPTION")
       pkg_name <- if (file.exists(desc_path)) {
         tryCatch(
@@ -157,7 +179,13 @@ Generator <- R6::R6Class(
         add = TRUE
       )
 
-      roxygen2::roxygenize(path, roclets = c("rd", "namespace", "collate"))
+      if (isTRUE(quiet)) {
+        suppressMessages(
+          roxygen2::roxygenize(path, roclets = c("rd", "namespace", "collate"))
+        )
+      } else {
+        roxygen2::roxygenize(path, roclets = c("rd", "namespace", "collate"))
+      }
     },
 
     #' @description
@@ -360,31 +388,27 @@ Generator <- R6::R6Class(
 #' @param package_name Name of the R package to generate.
 #' @param ... Additional arguments passed to \code{WSDLParser$new()}
 #'   (\code{schema_loader}, \code{config}, \code{fetcher}, \code{cache_dir},
-#'   \code{cache_ttl}, \code{force_refresh}) and/or
+#'   \code{cache_ttl}, \code{force_refresh}, \code{verbose}) and/or
 #'   \code{Generator$generate_package()} (\code{author}, \code{email},
-#'   \code{license_holder}).
+#'   \code{license_holder}, \code{quiet}).
 #' @return Invisibly returns the generated package directory path.
 #' @export
 soap_generate <- function(wsdl, path, package_name, ...) {
   dots <- list(...)
   parser_arg_names <- c(
-    "schema_loader", "config", "fetcher", "cache_dir", "cache_ttl", "force_refresh"
+    "schema_loader", "config", "fetcher", "cache_dir", "cache_ttl", "force_refresh", "verbose"
   )
-  gen_arg_names <- c("author", "email", "license_holder")
+  gen_arg_names <- c("author", "email", "license_holder", "quiet")
 
   if (length(dots) > 0L) {
     dot_names <- names(dots)
     if (is.null(dot_names) || any(!nzchar(dot_names))) {
-      stop("All optional arguments in ... passed to soap_generate() must be named", call. = FALSE)
+      soap_abort("All optional arguments in {.code ...} passed to {.fn soap_generate} must be named.")
     }
     unknown <- setdiff(dot_names, c(parser_arg_names, gen_arg_names))
     if (length(unknown) > 0L) {
-      stop(
-        sprintf(
-          "Unknown argument(s) passed to soap_generate(): %s",
-          paste(unknown, collapse = ", ")
-        ),
-        call. = FALSE
+      soap_abort(
+        "Unknown argument(s) passed to {.fn soap_generate}: {.val {unknown}}."
       )
     }
   }
@@ -392,12 +416,11 @@ soap_generate <- function(wsdl, path, package_name, ...) {
   parser_args <- dots[intersect(names(dots), parser_arg_names)]
   if (inherits(wsdl, "WSDLParser")) {
     if (length(parser_args) > 0L) {
-      stop(
-        sprintf(
-          "Cannot pass WSDLParser option(s) (%s) when `wsdl` is already a WSDLParser instance",
-          paste(names(parser_args), collapse = ", ")
-        ),
-        call. = FALSE
+      soap_abort(
+        paste0(
+          "Cannot pass {.cls WSDLParser} option(s) ({.arg {names(parser_args)}}) ",
+          "when {.arg wsdl} is already a {.cls WSDLParser} instance."
+        )
       )
     }
     parser <- wsdl
@@ -409,7 +432,8 @@ soap_generate <- function(wsdl, path, package_name, ...) {
       fetcher = dots[["fetcher"]],
       cache_dir = dots[["cache_dir"]],
       cache_ttl = if ("cache_ttl" %in% names(dots)) dots[["cache_ttl"]] else Inf,
-      force_refresh = if ("force_refresh" %in% names(dots)) dots[["force_refresh"]] else FALSE
+      force_refresh = if ("force_refresh" %in% names(dots)) dots[["force_refresh"]] else FALSE,
+      verbose = if ("verbose" %in% names(dots)) dots[["verbose"]] else FALSE
     )
   }
 

@@ -106,7 +106,8 @@ Generate the R package.
   package_name,
   author = "Package Author",
   email = "author@example.com",
-  license_holder = paste(package_name, "authors")
+  license_holder = paste(package_name, "authors"),
+  quiet = FALSE
 )}\if{html}{\out{</div>}}
 }
 
@@ -122,6 +123,8 @@ Generate the R package.
 \item{\code{email}}{The package maintainer email for DESCRIPTION.}
 
 \item{\code{license_holder}}{The copyright holder name for LICENSE.}
+
+\item{\code{quiet}}{Logical; if \code{TRUE}, suppress progress messages during package generation.}
 }
 \if{html}{\out{</div>}}
 }
@@ -132,13 +135,15 @@ Generate the R package.
 \subsection{Method \code{write_documentation()}}{
 Generate package documentation.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Generator$write_documentation(path)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Generator$write_documentation(path, quiet = FALSE)}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{path}}{The package directory path.}
+
+\item{\code{quiet}}{Logical; if \code{TRUE}, suppress roxygen2 output messages.}
 }
 \if{html}{\out{</div>}}
 }

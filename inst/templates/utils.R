@@ -136,14 +136,14 @@ extract_response_object <- function(content, schema, factory, output_element = N
 
 build_request <- soap_build_request
 
-check_soap_type <- function(obj, expected_type, arg_name) {
+check_soap_type <- function(obj, expected_type, arg_name, call = parent.frame()) {
   if (is.null(obj) || soap_is_nil(obj)) {
     return(invisible(TRUE))
   }
 
   if (is.list(obj) && !inherits(obj, "soap_object")) {
     for (i in seq_along(obj)) {
-      check_soap_type(obj[[i]], expected_type, sprintf("%s[[%d]]", arg_name, i))
+      check_soap_type(obj[[i]], expected_type, sprintf("%s[[%d]]", arg_name, i), call = call)
     }
     return(invisible(TRUE))
   }
@@ -153,13 +153,17 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   }
 
   if (!inherits(obj, "soap_object")) {
-    stop(
-      sprintf(
-        "Argument '%s' must be an object of class 'soap_object', but got '%s'.",
-        arg_name,
-        class(obj)[1]
+    actual_cls <- class(obj)[1]
+    soap_abort_type(
+      soap_escape_cli_braces(
+        sprintf(
+          "Argument '%s' must be an object of class 'soap_object', but got '%s'.",
+          arg_name,
+          actual_cls
+        )
       ),
-      call. = FALSE
+      type_name = expected_type,
+      call = call
     )
   }
 
@@ -168,14 +172,17 @@ check_soap_type <- function(obj, expected_type, arg_name) {
   # nolint next: object_usage_linter.
   if (!soap_is_subtype(actual_type, expected_type, get_schema(), actual_ns = actual_ns)) {
     actual_label <- soap_format_qname(actual_type, actual_ns)
-    stop(
-      sprintf(
-        "Argument '%s' must be of SOAP type '%s', but got '%s'.",
-        arg_name,
-        expected_type,
-        actual_label
+    soap_abort_type(
+      soap_escape_cli_braces(
+        sprintf(
+          "Argument '%s' must be of SOAP type '%s', but got '%s'.",
+          arg_name,
+          expected_type,
+          actual_label
+        )
       ),
-      call. = FALSE
+      type_name = expected_type,
+      call = call
     )
   }
   invisible(TRUE)

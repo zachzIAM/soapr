@@ -97,13 +97,15 @@ Serialize an R object to an XML node.
 \subsection{Method \code{deserialize_response()}}{
 Deserialize a response object to an XML document.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{XMLSerializer$deserialize_response(response)}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{XMLSerializer$deserialize_response(response, call = parent.frame())}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{response}}{An \code{httr2_response} object.}
+
+\item{\code{call}}{Execution environment used for error call attribution.}
 }
 \if{html}{\out{</div>}}
 }

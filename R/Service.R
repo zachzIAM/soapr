@@ -101,12 +101,13 @@ Service <- R6::R6Class(
         fetcher = effective_wsdl_fetcher,
         cache_dir = cache_dir,
         cache_ttl = cache_ttl,
-        force_refresh = force_refresh
+        force_refresh = force_refresh,
+        verbose = verbose
       )
 
       services <- self$wsdl$get_services()
       if (length(services) == 0) {
-        stop("No services found in WSDL")
+        soap_abort_wsdl("No services found in WSDL.")
       }
 
       # Select Service
@@ -115,13 +116,18 @@ Service <- R6::R6Class(
       } else {
         service_def <- purrr::detect(services, ~ identical(.x$name, service_name))
         if (is.null(service_def)) {
-          stop(sprintf("Service '%s' not found", service_name))
+          avail_svcs <- paste(purrr::map_chr(services, "name"), collapse = ", ")
+          soap_abort_wsdl(c(
+            "Service {.val {service_name}} not found in WSDL.",
+            "i" = "Available services: {avail_svcs}"
+          ))
         }
       }
       self$service_name <- service_def$name
 
       if (length(service_def$ports) == 0) {
-        stop("No ports found in service")
+        svc_nm <- self$service_name
+        soap_abort_wsdl("No ports found in service {.val {svc_nm}}.")
       }
 
       # Select Port
@@ -130,10 +136,11 @@ Service <- R6::R6Class(
       } else {
         port_def <- purrr::detect(service_def$ports, ~ identical(.x$name, port_name))
         if (is.null(port_def)) {
-          stop(sprintf(
-            "Port '%s' not found in service '%s'",
-            port_name,
-            self$service_name
+          svc_nm <- self$service_name
+          avail_ports <- paste(purrr::map_chr(service_def$ports, "name"), collapse = ", ")
+          soap_abort_wsdl(c(
+            "Port {.val {port_name}} not found in service {.val {svc_nm}}.",
+            "i" = "Available ports: {avail_ports}"
           ))
         }
       }
@@ -207,19 +214,32 @@ Service <- R6::R6Class(
         0L
       }
 
-      cat("<soapr::Service>\n")
-      cat(sprintf("  Service:    %s", self$service_name %||% "(none)"))
-      if (length(svc_names) > 1L) {
-        cat(sprintf(" (available: %s)", paste(svc_names, collapse = ", ")))
-      }
-      cat("\n")
-      cat(sprintf("  Port:       %s (SOAP %s)", self$port_name %||% "(none)", soap_ver))
-      if (length(ports) > 1L) {
-        cat(sprintf(" (available: %s)", paste(ports, collapse = ", ")))
-      }
-      cat("\n")
-      cat(sprintf("  Endpoint:   %s\n", endpoint))
-      cat(sprintf("  Operations: %d\n", n_ops))
+      cli::cat_line(cli::cli_fmt({
+        cli::cli_text(cli::style_bold("<soapr::Service>"))
+        svc_line <- paste0(cli::style_dim("Service:    "), self$service_name %||% "(none)")
+        if (length(svc_names) > 1L) {
+          svc_line <- paste0(
+            svc_line,
+            cli::style_dim(sprintf(" (available: %s)", paste(svc_names, collapse = ", ")))
+          )
+        }
+        port_line <- paste0(
+          cli::style_dim("Port:       "),
+          sprintf("%s (SOAP %s)", self$port_name %||% "(none)", soap_ver)
+        )
+        if (length(ports) > 1L) {
+          port_line <- paste0(
+            port_line,
+            cli::style_dim(sprintf(" (available: %s)", paste(ports, collapse = ", ")))
+          )
+        }
+        ep_line <- paste0(cli::style_dim("Endpoint:   "), endpoint)
+        ops_line <- paste0(cli::style_dim("Operations: "), as.integer(n_ops))
+        cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(
+          c(svc_line, port_line, ep_line, ops_line),
+          " "
+        )))
+      }))
       invisible(self)
     },
 

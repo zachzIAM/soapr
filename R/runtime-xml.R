@@ -17,12 +17,12 @@ soap_is_nil <- function(x) {
   inherits(x, "soap_nil")
 }
 
-soap_base64_encode <- function(raw_vec) {
+soap_base64_encode <- function(raw_vec, call = parent.frame()) {
   if (is.character(raw_vec) && length(raw_vec) == 1L) {
     raw_vec <- charToRaw(enc2utf8(raw_vec))
   }
   if (!is.raw(raw_vec)) {
-    stop("soap_base64_encode() requires a raw vector", call. = FALSE)
+    soap_abort("{.fn soap_base64_encode} requires a {.cls raw} vector.", call = call)
   }
   n <- length(raw_vec)
   if (n == 0L) {
@@ -51,7 +51,7 @@ soap_base64_encode <- function(raw_vec) {
   paste(chars, collapse = "")
 }
 
-soap_base64_decode <- function(b64_str) {
+soap_base64_decode <- function(b64_str, call = parent.frame()) {
   if (is.raw(b64_str)) {
     return(b64_str)
   }
@@ -63,7 +63,7 @@ soap_base64_decode <- function(b64_str) {
     return(raw(0))
   }
   if ((nchar(s) %% 4L) != 0L) {
-    stop("Invalid base64 string length", call. = FALSE)
+    soap_abort("Invalid base64 string length.", call = call)
   }
   alphabet <- c(LETTERS, letters, as.character(0:9), "+", "/")
   chars <- strsplit(s, "", fixed = TRUE)[[1]]
@@ -74,7 +74,7 @@ soap_base64_decode <- function(b64_str) {
     vals[(length(vals) - pad + 1L):length(vals)] <- 0L
   }
   if (any(is.na(vals))) {
-    stop("Invalid base64 character encountered", call. = FALSE)
+    soap_abort("Invalid base64 character encountered.", call = call)
   }
   m <- matrix(vals, nrow = 4L)
   v1 <- m[1L, ]

@@ -115,43 +115,53 @@ test_that("WSDLParser validates arguments and surfaces remote WSDL HTTP/XML erro
 
   expect_error(
     WSDLParser$new(wsdl_path, config = "invalid"),
-    "config must be NULL, a function, or a list"
+    "`config` must be `NULL`, a function, or a list",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, fetcher = "not-a-fn"),
-    "fetcher must be NULL or a function"
+    "`fetcher` must be `NULL` or a function",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, schema_loader = 42),
-    "schema_loader must be NULL or a function"
+    "`schema_loader` must be `NULL` or a function",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_dir = ""),
-    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+    "`cache_dir` must be `NULL`, `FALSE`, `TRUE`, or a non-empty file path string",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_dir = NA),
-    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+    "`cache_dir` must be `NULL`, `FALSE`, `TRUE`, or a non-empty file path string",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_dir = 123),
-    "cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string"
+    "`cache_dir` must be `NULL`, `FALSE`, `TRUE`, or a non-empty file path string",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_ttl = 0),
-    "cache_ttl must be a single positive number or Inf"
+    "`cache_ttl` must be a single positive number or `Inf`",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_ttl = -5),
-    "cache_ttl must be a single positive number or Inf"
+    "`cache_ttl` must be a single positive number or `Inf`",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, cache_ttl = NA_real_),
-    "cache_ttl must be a single positive number or Inf"
+    "`cache_ttl` must be a single positive number or `Inf`",
+    class = "soapr_error"
   )
   expect_error(
     WSDLParser$new(wsdl_path, force_refresh = NA),
-    "force_refresh must be TRUE or FALSE"
+    "`force_refresh` must be `TRUE` or `FALSE`",
+    class = "soapr_error"
   )
 
   expect_error(

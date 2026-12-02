@@ -15,9 +15,9 @@ soap_generate(wsdl, path, package_name, ...)
 
 \item{...}{Additional arguments passed to \code{WSDLParser$new()}
 (\code{schema_loader}, \code{config}, \code{fetcher}, \code{cache_dir},
-\code{cache_ttl}, \code{force_refresh}) and/or
+\code{cache_ttl}, \code{force_refresh}, \code{verbose}) and/or
 \code{Generator$generate_package()} (\code{author}, \code{email},
-\code{license_holder}).}
+\code{license_holder}, \code{quiet}).}
 }
 \value{
 Invisibly returns the generated package directory path.

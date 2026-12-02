@@ -212,54 +212,22 @@ gen_build_types_view_model <- function(types) {
                 is_optional <- FALSE
               }
 
-              is_nillable <- !is.null(item_def) && isTRUE(item_def$nillable)
               r_item_name <- gen_quote_r_ident(item$name)
 
               if (is_optional) {
                 item$arg <- sprintf("%s = NA", r_item_name)
-                validations <<- c(
-                  validations,
-                  sprintf(
-                    paste0(
-                      "if (!is.null(%s) && !soap_is_nil(%s) && ",
-                      "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
-                    ),
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    choices_vec
-                  )
-                )
-              } else if (is_nillable) {
-                item$arg <- r_item_name
-                validations <<- c(
-                  validations,
-                  sprintf(
-                    paste0(
-                      "if (!is.null(%s) && !soap_is_nil(%s) && ",
-                      "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
-                    ),
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    r_item_name,
-                    choices_vec
-                  )
-                )
               } else {
                 item$arg <- r_item_name
-                validations <<- c(
-                  validations,
-                  sprintf("%s <- match.arg(%s, %s)", r_item_name, r_item_name, choices_vec)
-                )
               }
+              validations <<- c(
+                validations,
+                sprintf(
+                  'soap_validate_enum(%s, %s, "%s")',
+                  r_item_name,
+                  choices_vec,
+                  gen_escape_r_string(item$name)
+                )
+              )
             }
           }
           item
@@ -336,18 +304,10 @@ gen_build_types_view_model <- function(types) {
           )
           choices_vec <- sprintf("c(%s)", vals_str)
           validation_code <- sprintf(
-            paste0(
-              "if (!is.null(%s) && !soap_is_nil(%s) && ",
-              "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
-            ),
+            'soap_validate_enum(%s, %s, "%s")',
             arg_name,
-            arg_name,
-            arg_name,
-            arg_name,
-            arg_name,
-            arg_name,
-            arg_name,
-            choices_vec
+            choices_vec,
+            gen_escape_r_string(local_name)
           )
 
           list(
