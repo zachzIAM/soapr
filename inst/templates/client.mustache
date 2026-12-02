@@ -56,7 +56,14 @@ Client <- R6::R6Class(
       persist_cookies = TRUE,
       cookie_file = NULL
     ) {
-      jar <- soap_init_cookie_jar(persist_cookies = persist_cookies, cookie_file = cookie_file)
+      if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
+        soap_abort("{.arg verbose} must be {.code TRUE} or {.code FALSE}.", call = parent.frame())
+      }
+      jar <- soap_init_cookie_jar(
+        persist_cookies = persist_cookies,
+        cookie_file = cookie_file,
+        call = parent.frame()
+      )
       services_meta <- .soapr_services_meta
 
       # Select Service
@@ -230,7 +237,7 @@ Client <- R6::R6Class(
 
       action_val <- if (is.null(action) || length(action) != 1L || is.na(action)) "" else action
       body_xml <- as.character(envelope)
-      if (self$verbose) {
+      if (isTRUE(self$verbose)) {
         soap_log_request(
           soap_version = soap_version,
           endpoint = self$url,
@@ -269,7 +276,7 @@ Client <- R6::R6Class(
 
       handle_fault(response, call = parent.frame())
       content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response, call = parent.frame())
-      if (self$verbose) {
+      if (isTRUE(self$verbose)) {
         soap_log_response(soap_version = soap_version, response = response, content = content)
       }
       out_elem <- soap_first_nonempty(op_meta$output_element_qname, op_meta$output_element)

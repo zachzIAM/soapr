@@ -347,4 +347,6 @@ test_that("Runtime verbose logging, WSDL cache logging, and Generator messages u
   expect_match(stat_combined, "SOAP 1\\.1 response")
   expect_match(stat_combined, "Response XML:")
   expect_silent(suppressMessages(stat_verbose$Ping(Msg = "hi")))
+  expect_error(stat_ns$new_client(transport = tx, verbose = NA), class = "soapr_error")
+  expect_error(Client$new(svc_quiet$wsdl, transport = tx, verbose = NA), class = "soapr_error")
 })

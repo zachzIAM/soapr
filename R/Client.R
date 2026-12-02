@@ -106,7 +106,14 @@ Client <- R6::R6Class(
                           config = NULL,
                           persist_cookies = TRUE,
                           cookie_file = NULL) {
-      jar <- soap_init_cookie_jar(persist_cookies = persist_cookies, cookie_file = cookie_file)
+      if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
+        soap_abort("{.arg verbose} must be {.code TRUE} or {.code FALSE}.", call = parent.frame())
+      }
+      jar <- soap_init_cookie_jar(
+        persist_cookies = persist_cookies,
+        cookie_file = cookie_file,
+        call = parent.frame()
+      )
       self$wsdl <- wsdl
       if (is.null(port_def)) {
         # Default to first port of first service
@@ -303,7 +310,7 @@ Client <- R6::R6Class(
       # Make Request
       action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
       body_xml <- as.character(envelope)
-      if (self$verbose) {
+      if (isTRUE(self$verbose)) {
         soap_log_request(
           soap_version = soap_version,
           endpoint = self$port_def$location,
@@ -350,7 +357,7 @@ Client <- R6::R6Class(
       } else {
         self$serializer$deserialize_response(response, call = parent.frame())
       }
-      if (self$verbose) {
+      if (isTRUE(self$verbose)) {
         soap_log_response(soap_version = soap_version, response = response, content = content)
       }
 
