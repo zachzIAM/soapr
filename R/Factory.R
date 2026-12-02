@@ -384,3 +384,17 @@ print.soap_object <- function(x, ...) {
   soap_print_object(x)
   invisible(x)
 }
+
+#' Print a SOAP Value
+#'
+#' Formats and prints a \code{soap_value} instance concisely, showing its
+#' SOAP type, formatted value, and namespace.
+#'
+#' @param x A \code{soap_value} instance.
+#' @param ... Additional arguments (unused).
+#' @return Invisibly returns \code{x}.
+#' @export
+print.soap_value <- function(x, ...) {
+  soap_print_value(x)
+  invisible(x)
+}

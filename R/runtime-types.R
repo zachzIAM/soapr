@@ -37,7 +37,27 @@ soap_format_qname <- function(local_name, ns = NULL) {
   loc
 }
 
+.soap_qname_cache <- new.env(hash = TRUE, parent = emptyenv())
+
 soap_parse_qname <- function(name) {
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(name)) {
+    return(soap_parse_qname_impl(name))
+  }
+  hit <- .soap_qname_cache[[name]]
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  out <- soap_parse_qname_impl(name)
+  if (!is.null(out)) {
+    if (length(.soap_qname_cache) >= 4096L) {
+      rm(list = ls(.soap_qname_cache, all.names = TRUE), envir = .soap_qname_cache)
+    }
+    assign(name, out, envir = .soap_qname_cache)
+  }
+  out
+}
+
+soap_parse_qname_impl <- function(name) {
   if (is.null(name) || length(name) != 1L || is.na(name)) {
     return(NULL)
   }

@@ -41,3 +41,4 @@ reference:
       - wsse_timestamp
       - soap_nil
       - print.soap_object
+      - print.soap_value

@@ -185,6 +185,64 @@ test_that("Client, Factory, and print.soap_object handle rich schemas, truncatio
   expect_match(stat_obj_txt, "@active: TRUE")
   expect_match(stat_obj_txt, "Items: <list of 1>")
 
+  # soap_value printing parity and class preservation
+  sv_single <- sc$types$ModeEnum("FAST")
+  expect_identical(class(sv_single), "soap_value")
+  sv_single_txt <- paste(capture.output(ret_sv <- print(sv_single)), collapse = "\n")
+  expect_identical(ret_sv, sv_single)
+  expect_match(sv_single_txt, '^<soap_value: ModeEnum> "FAST"\n  Namespace: ')
+
+  sv_vec <- sc$types$ModeEnum(c("FAST", "SAFE"))
+  sv_vec_txt <- paste(capture.output(print(sv_vec)), collapse = "\n")
+  expect_match(sv_vec_txt, "^<soap_value: ModeEnum> \\[FAST, SAFE\\]\n  Namespace: ")
+
+  sv_na <- sc$types$ModeEnum()
+  sv_na_txt <- paste(capture.output(print(sv_na)), collapse = "\n")
+  expect_match(sv_na_txt, "^<soap_value: ModeEnum> NA\n  Namespace: ")
+
+  sv_no_ns <- structure("plain", class = "soap_value", soap_type = "LocalSimple")
+  sv_no_ns_txt <- paste(capture.output(print(sv_no_ns)), collapse = "\n")
+  expect_identical(sv_no_ns_txt, '<soap_value: LocalSimple> "plain"')
+
+  sv_unknown <- structure("anon", class = "soap_value")
+  expect_identical(paste(capture.output(print(sv_unknown)), collapse = "\n"), '<soap_value: unknown> "anon"')
+
+  date_wsdl_xml <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:tns="http://example.org/dates" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'targetNamespace="http://example.org/dates">',
+    '<types><xsd:schema targetNamespace="http://example.org/dates">',
+    '<xsd:simpleType name="TradeDate"><xsd:restriction base="xsd:date"/></xsd:simpleType>',
+    "</xsd:schema></types>",
+    '<message name="DIn"><part name="d" type="tns:TradeDate"/></message>',
+    '<message name="DOut"><part name="out" type="tns:TradeDate"/></message>',
+    '<portType name="DatePT"><operation name="EchoDate">',
+    '<input message="tns:DIn"/><output message="tns:DOut"/></operation></portType>',
+    '<binding name="DateB" type="tns:DatePT">',
+    '<soap:binding transport="http://schemas.xmlsoap.org/soap/http" style="rpc"/>',
+    '<operation name="EchoDate"><soap:operation soapAction=""/>',
+    '<input><soap:body use="literal"/></input><output><soap:body use="literal"/></output></operation>',
+    "</binding>",
+    '<service name="DateSvc"><port name="DatePort" binding="tns:DateB">',
+    '<soap:address location="http://example.org/dates"/>',
+    "</port></service></definitions>"
+  )
+  date_wsdl_path <- file.path(tmp_dir, "dates.wsdl")
+  writeLines(date_wsdl_xml, date_wsdl_path)
+  date_pkg <- "SimpleDatePkg"
+  Generator$new(WSDLParser$new(date_wsdl_path))$generate_package(tmp_dir, date_pkg)
+  pkgload::load_all(file.path(tmp_dir, date_pkg), quiet = TRUE)
+  on.exit(try(pkgload::unload(date_pkg), silent = TRUE), add = TRUE, after = FALSE)
+  date_tf <- asNamespace(date_pkg)$TypeFactory$new()
+  sv_date <- date_tf$TradeDate(as.Date("2025-03-15"))
+  expect_identical(class(sv_date), c("soap_value", "Date"))
+  expect_true(inherits(sv_date, "Date"))
+  sv_date_txt <- paste(capture.output(print(sv_date)), collapse = "\n")
+  expect_match(sv_date_txt, "^<soap_value: TradeDate> 2025-03-15\n  Namespace: http://example\\.org/dates$")
+
   # Empty-types WSDL generates valid TypeFactory syntax without trailing comma
   empty_wsdl_xml <- paste0(
     '<?xml version="1.0" encoding="UTF-8"?>',

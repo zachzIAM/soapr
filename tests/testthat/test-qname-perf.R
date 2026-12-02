@@ -260,3 +260,147 @@ test_that("deserialization performs zero soap_collect_candidates calls on large 
   expect_lte(build_counter$n, 2L)
   expect_length(plain_res$Item, 250L)
 })
+
+test_that("soap_parse_qname cache returns identical results on hits and enforces its 4096-entry cap", {
+  ns_soapr <- asNamespace("soapr")
+  cache_env <- ns_soapr$.soap_qname_cache
+  rm(list = ls(cache_env, all.names = TRUE), envir = cache_env)
+
+  inputs <- list(
+    "  Order  ",
+    "{urn:orders}Header",
+    "tns:Status",
+    "",
+    "   ",
+    NULL,
+    "{unclosed",
+    "{}local",
+    "{urn:a}",
+    ":local",
+    "prefix:",
+    "a:b:c"
+  )
+  for (inp in inputs) {
+    miss_val <- soap_parse_qname(inp)
+    hit_val <- soap_parse_qname(inp)
+    expect_identical(hit_val, miss_val)
+  }
+
+  cap_ok <- TRUE
+  for (i in seq_len(4500L)) {
+    res <- soap_parse_qname(sprintf("ns%d:Type%d", i, i))
+    if (!identical(res$prefix, sprintf("ns%d", i))) {
+      cap_ok <- FALSE
+      break
+    }
+    if (i == 4097L && length(cache_env) > 4096L) {
+      cap_ok <- FALSE
+      break
+    }
+  }
+  expect_true(cap_ok)
+  expect_lte(length(cache_env), 4096L)
+})
+
+test_that("BDTI 5223-element static deserialization and negative ctor lookup hit caches cleanly", {
+  wsdl_path <- testthat::test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(wsdl_path), "BDTInteractive.xml fixture missing")
+  skip_if_not_installed("pkgload")
+
+  make_pf_tree <- function(fi, ni) {
+    d1 <- vapply(1:3, function(a) {
+      d2 <- sprintf('<PfNode Type="PORTFOLIO" Name="P_%d_%d_%d_%d" Description="d"/>', fi, ni, a, 1:3)
+      sprintf(
+        '<PfNode Type="PORTFOLIO" Name="P_%d_%d_%d" Description="d">%s</PfNode>',
+        fi,
+        ni,
+        a,
+        paste(d2, collapse = "")
+      )
+    }, character(1))
+    sprintf('<PfNode Type="PORTFOLIO" Name="P_%d_%d" Description="d">%s</PfNode>', fi, ni, paste(d1, collapse = ""))
+  }
+  folders <- vapply(1:20, function(fi) {
+    nodes <- paste(vapply(1:20, function(ni) make_pf_tree(fi, ni), character(1)), collapse = "")
+    sprintf('<Folder Owner="SYSTEM" Path="/f%d">%s</Folder>', fi, nodes)
+  }, character(1))
+  xml_str <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>',
+    '<GetPortfolioTreeResponse xmlns="http://barra.com/cp/bdti">',
+    paste(folders, collapse = ""),
+    "</GetPortfolioTreeResponse></s:Body></s:Envelope>"
+  )
+  doc <- xml2::read_xml(xml_str)
+
+  tmp_root <- tempfile("soapr_perf86_")
+  dir.create(tmp_root, recursive = TRUE)
+  on.exit(unlink(tmp_root, recursive = TRUE), add = TRUE)
+
+  wsdl <- WSDLParser$new(wsdl_path)
+  suppressMessages(Generator$new(wsdl)$generate_package(tmp_root, "bdtiperf86"))
+  pkg_dir <- file.path(tmp_root, "bdtiperf86")
+  pkgload::load_all(pkg_dir, quiet = TRUE)
+  on.exit(try(pkgload::unload("bdtiperf86"), silent = TRUE), add = TRUE, after = FALSE)
+
+  ns_stat <- asNamespace("bdtiperf86")
+  rm(list = ls(ns_stat$.soap_qname_cache, all.names = TRUE), envir = ns_stat$.soap_qname_cache)
+
+  qname_counter <- new.env(parent = emptyenv())
+  qname_counter$n <- 0L
+  inc_qname <- local({
+    e <- qname_counter
+    function() e$n <- e$n + 1L
+  })
+  ctor_counter <- new.env(parent = emptyenv())
+  ctor_counter$n <- 0L
+  inc_ctor <- local({
+    e <- ctor_counter
+    function() e$n <- e$n + 1L
+  })
+
+  trace("soap_parse_qname_impl", tracer = bquote(.(inc_qname)()), print = FALSE, where = ns_stat)
+  trace("resolve_static_factory_ctor", tracer = bquote(.(inc_ctor)()), print = FALSE, where = ns_stat)
+  stat_factory <- ns_stat$TypeFactory$new()
+  stat_res <- tryCatch(
+    ns_stat$extract_response_object(
+      doc,
+      schema = ns_stat$get_schema(),
+      factory = stat_factory,
+      output_element = "GetPortfolioTreeResponse"
+    ),
+    finally = {
+      try(untrace("soap_parse_qname_impl", where = ns_stat), silent = TRUE)
+      try(untrace("resolve_static_factory_ctor", where = ns_stat), silent = TRUE)
+    }
+  )
+  expect_length(stat_res$Folder, 20L)
+  expect_lte(qname_counter$n, 10L)
+  expect_lte(ctor_counter$n, 3L)
+
+  # Negative-result caching in static instantiator closures when factory lacks constructor
+  partial_factory <- list(Unrelated = function(...) NULL)
+  schema <- ns_stat$get_schema()
+  inst_complex <- ns_stat$static_instantiate_complex(partial_factory, schema)
+  inst_leaf <- ns_stat$static_instantiate_leaf(partial_factory, schema)
+
+  neg_counter <- new.env(parent = emptyenv())
+  neg_counter$n <- 0L
+  inc_neg <- local({
+    e <- neg_counter
+    function() e$n <- e$n + 1L
+  })
+  trace("resolve_static_factory_ctor", tracer = bquote(.(inc_neg)()), print = FALSE, where = ns_stat)
+  tryCatch({
+    for (k in seq_len(4L)) {
+      expect_null(inst_complex("Folder", list()))
+    }
+    expect_equal(neg_counter$n, 1L)
+
+    neg_counter$n <- 0L
+    for (k in seq_len(4L)) {
+      expect_null(inst_leaf("xsd:string", "abc"))
+    }
+    expect_equal(neg_counter$n, 1L)
+  }, finally = try(untrace("resolve_static_factory_ctor", where = ns_stat), silent = TRUE))
+})

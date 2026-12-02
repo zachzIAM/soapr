@@ -107,6 +107,7 @@ test_that("Generator unloads temporary roxygenize namespace and supports immedia
   expect_true("export(get_schema)" %in% ns_lines)
   expect_true("export(soap_nil)" %in% ns_lines)
   expect_true("S3method(print,soap_object)" %in% ns_lines)
+  expect_true("S3method(print,soap_value)" %in% ns_lines)
 
   if (!is.na(old_r_tests)) {
     Sys.unsetenv("R_TESTS")

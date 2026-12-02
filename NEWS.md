@@ -1,3 +1,11 @@
+# soapr (development version)
+
+### Features
+- Generated simple-type constructors in `TypeFactory` now return values classed as `soap_value` (preserving any existing S3 classes such as `Date`, `POSIXct`, or `integer64`) with a compact `print.soap_value()` cli method. Dynamic `soap_deserialize()` leaf values remain plain R vectors, except schema-less leaves instantiated via `static_instantiate_leaf()`, which call the generated constructor and pick up `soap_value` automatically.
+
+### Performance
+- Memoised `soap_parse_qname()` with a 4,096-entry cache and cached static factory constructor resolution per `deserialize()` call in generated packages.
+
 # soapr 1.8.2 (2026-12-02)
 
 ### Bug Fixes
