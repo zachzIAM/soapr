@@ -38,29 +38,40 @@ soap_format_qname <- function(local_name, ns = NULL) {
 }
 
 soap_parse_qname <- function(name) {
-  if (!soap_is_nonempty_scalar(name)) {
+  if (is.null(name) || length(name) != 1L || is.na(name)) {
     return(NULL)
   }
-  s <- trimws(as.character(name))
-  m <- regexec("^\\{([^}]+)\\}(.+)$", s)
-  parts <- regmatches(s, m)[[1]]
-  if (length(parts) == 3L) {
-    return(list(
-      ns = parts[2L],
-      prefix = NULL,
-      local = parts[3L],
-      qname = s,
-      is_expanded = TRUE
-    ))
+  s <- if (is.character(name)) name else as.character(name)
+  n_ch <- nchar(s)
+  if (n_ch == 0L) {
+    return(NULL)
+  }
+  ws_chars <- c(" ", "\t", "\r", "\n")
+  if (substr(s, 1L, 1L) %in% ws_chars || substr(s, n_ch, n_ch) %in% ws_chars) {
+    s <- trimws(s)
+    n_ch <- nchar(s)
+    if (n_ch == 0L) {
+      return(NULL)
+    }
+  }
+  if (startsWith(s, "{")) {
+    close_pos <- regexpr("}", s, fixed = TRUE)[1L]
+    if (close_pos > 2L && n_ch > close_pos) {
+      return(list(
+        ns = substr(s, 2L, close_pos - 1L),
+        prefix = NULL,
+        local = substr(s, close_pos + 1L, n_ch),
+        qname = s,
+        is_expanded = TRUE
+      ))
+    }
   }
   colon_pos <- regexpr(":", s, fixed = TRUE)[1L]
-  if (colon_pos > 0L) {
-    prefix <- substr(s, 1L, colon_pos - 1L)
-    local <- substr(s, colon_pos + 1L, nchar(s))
+  if (colon_pos > 1L && colon_pos < n_ch) {
     return(list(
       ns = NULL,
-      prefix = prefix,
-      local = local,
+      prefix = substr(s, 1L, colon_pos - 1L),
+      local = substr(s, colon_pos + 1L, n_ch),
       qname = NULL,
       is_expanded = FALSE
     ))
@@ -183,9 +194,139 @@ soap_entry_ns <- function(def, key = NULL) {
   if (!is.null(pq)) pq$ns else NULL
 }
 
+soap_build_candidates <- function(registry, prefer_elements = FALSE) {
+  type_keys <- names(registry$types)
+  elem_keys <- names(registry$elements)
+  n_max <- length(type_keys) + length(elem_keys)
+  if (n_max == 0L) {
+    return(list())
+  }
+  candidates <- vector("list", n_max)
+  out_i <- 0L
+
+  for (k in type_keys) {
+    def <- registry$types[[k]]
+    out_i <- out_i + 1L
+    candidates[[out_i]] <- list(
+      key = k,
+      local = soap_entry_local(def, k),
+      ns = soap_entry_ns(def, k),
+      domain = "type",
+      kind = soap_first_nonempty(def$kind, "complex"),
+      def = def
+    )
+  }
+
+  for (k in elem_keys) {
+    def <- registry$elements[[k]]
+    if (
+      !prefer_elements &&
+        !is.null(registry$types[[k]]) &&
+        identical(def$kind, "element") &&
+        identical(soap_first_nonempty(def$type_qname, def$type), k)
+    ) {
+      next
+    }
+    out_i <- out_i + 1L
+    candidates[[out_i]] <- list(
+      key = k,
+      local = soap_entry_local(def, k),
+      ns = soap_entry_ns(def, k),
+      domain = "element",
+      kind = soap_first_nonempty(def$kind, "element"),
+      def = def
+    )
+  }
+  if (out_i == n_max) candidates else candidates[seq_len(out_i)]
+}
+
+soap_build_domain_index <- function(registry, prefer_elements = FALSE) {
+  cands <- soap_build_candidates(registry, prefer_elements = prefer_elements)
+  target_dom <- if (prefer_elements) "element" else "type"
+  n <- length(cands)
+  if (n == 0L) {
+    return(list(
+      candidates = list(),
+      by_qname = list(),
+      by_local = list(),
+      unique_local = list()
+    ))
+  }
+
+  by_qname_idxs <- list()
+  by_local <- list()
+  for (i in seq_len(n)) {
+    c <- cands[[i]]
+    loc <- c$local
+    if (soap_is_nonempty_scalar(loc)) {
+      prev_l <- by_local[[loc]]
+      by_local[[loc]] <- if (is.null(prev_l)) i else c(prev_l, i)
+      if (soap_is_nonempty_scalar(c$ns)) {
+        qk <- paste0("{", c$ns, "}", loc)
+        prev_q <- by_qname_idxs[[qk]]
+        by_qname_idxs[[qk]] <- if (is.null(prev_q)) i else c(prev_q, i)
+      }
+    }
+  }
+
+  pick_idx <- function(idxs) {
+    if (length(idxs) == 1L) {
+      return(idxs[[1L]])
+    }
+    for (idx in idxs) {
+      if (identical(cands[[idx]]$domain, target_dom)) {
+        return(idx)
+      }
+    }
+    idxs[[1L]]
+  }
+
+  by_qname <- lapply(by_qname_idxs, pick_idx)
+  unique_local <- list()
+  for (loc in names(by_local)) {
+    idxs <- by_local[[loc]]
+    if (length(idxs) == 1L) {
+      unique_local[[loc]] <- idxs[[1L]]
+    } else {
+      ns1 <- cands[[idxs[[1L]]]]$ns
+      ns1_str <- if (soap_is_nonempty_scalar(ns1)) ns1 else ""
+      all_same <- TRUE
+      for (j in idxs[-1L]) {
+        nsj <- cands[[j]]$ns
+        nsj_str <- if (soap_is_nonempty_scalar(nsj)) nsj else ""
+        if (!identical(ns1_str, nsj_str)) {
+          all_same <- FALSE
+          break
+        }
+      }
+      if (all_same) {
+        unique_local[[loc]] <- pick_idx(idxs)
+      }
+    }
+  }
+
+  list(
+    candidates = cands,
+    by_qname = by_qname,
+    by_local = by_local,
+    unique_local = unique_local
+  )
+}
+
+soap_index_registry <- function(registry) {
+  if (is.null(registry) || !is.list(registry)) {
+    return(registry)
+  }
+  registry$indices <- list(
+    types_first = soap_build_domain_index(registry, prefer_elements = FALSE),
+    elements_first = soap_build_domain_index(registry, prefer_elements = TRUE)
+  )
+  registry
+}
+
 soap_as_registry <- function(schema) {
   if (is.null(schema)) {
-    return(structure(
+    return(soap_index_registry(structure(
       list(
         types = list(),
         elements = list(),
@@ -193,14 +334,20 @@ soap_as_registry <- function(schema) {
         prefix_collisions = list()
       ),
       class = "soapr_schema_registry"
-    ))
+    )))
   }
   if (inherits(schema, "soapr_schema_registry")) {
-    return(schema)
+    if (!is.null(schema$indices)) {
+      return(schema)
+    }
+    return(soap_index_registry(schema))
   }
   reg <- attr(schema, "soapr_registry")
   if (!is.null(reg) && is.list(reg)) {
-    return(reg)
+    if (!is.null(reg$indices)) {
+      return(reg)
+    }
+    return(soap_index_registry(reg))
   }
 
   types <- list()
@@ -222,7 +369,7 @@ soap_as_registry <- function(schema) {
     }
   }
 
-  structure(
+  soap_index_registry(structure(
     list(
       types = types,
       elements = elements,
@@ -230,47 +377,15 @@ soap_as_registry <- function(schema) {
       prefix_collisions = list()
     ),
     class = "soapr_schema_registry"
-  )
+  ))
 }
 
 soap_collect_candidates <- function(registry, prefer_elements = FALSE) {
-  candidates <- list()
-  type_keys <- names(registry$types)
-  elem_keys <- names(registry$elements)
-
-  for (k in type_keys) {
-    def <- registry$types[[k]]
-    candidates[[length(candidates) + 1L]] <- list(
-      key = k,
-      local = soap_entry_local(def, k),
-      ns = soap_entry_ns(def, k),
-      domain = "type",
-      kind = soap_first_nonempty(def$kind, "complex"),
-      def = def
-    )
+  dom_key <- if (isTRUE(prefer_elements)) "elements_first" else "types_first"
+  if (!is.null(registry$indices) && !is.null(registry$indices[[dom_key]])) {
+    return(registry$indices[[dom_key]]$candidates)
   }
-
-  for (k in elem_keys) {
-    def <- registry$elements[[k]]
-    same_key_in_types <- k %in% type_keys
-    if (
-      !prefer_elements &&
-        same_key_in_types &&
-        identical(def$kind, "element") &&
-        identical(soap_first_nonempty(def$type_qname, def$type), k)
-    ) {
-      next
-    }
-    candidates[[length(candidates) + 1L]] <- list(
-      key = k,
-      local = soap_entry_local(def, k),
-      ns = soap_entry_ns(def, k),
-      domain = "element",
-      kind = soap_first_nonempty(def$kind, "element"),
-      def = def
-    )
-  }
-  candidates
+  soap_build_candidates(registry, prefer_elements = prefer_elements)
 }
 
 soap_preferred_ns_prefix <- function(ns_uri, registry = NULL) {
@@ -469,39 +584,68 @@ soap_resolve_candidate <- function(
     return(NULL)
   }
 
-  reg <- soap_as_registry(schema)
-  cands <- soap_collect_candidates(reg, prefer_elements = identical(domain, "elements_first"))
   pq <- soap_parse_qname(name)
+  has_ns <- soap_is_nonempty_scalar(ns)
+  target_ns <- if (has_ns) trimws(as.character(ns)) else NULL
+  if (has_ns && !is.null(pq) && !is.null(pq$ns) && !identical(pq$ns, target_ns)) {
+    pq_ns <- pq$ns
+    pq_loc <- pq$local
+    soap_abort_type(
+      soap_escape_cli_braces(c(
+        sprintf("Conflicting namespace for '%s'.", pq_loc),
+        "x" = sprintf("QName specifies '%s', while `ns` is '%s'.", pq_ns, target_ns)
+      )),
+      type_name = name,
+      namespaces = unique(c(pq_ns, target_ns)),
+      call = call
+    )
+  }
+
+  # Fast-path XSD built-ins on non-error paths without indexing or scanning schema
+  if (!error_on_missing && !is.null(pq)) {
+    eff_ns <- if (has_ns) target_ns else pq$ns
+    if (identical(eff_ns, soap_xsd_ns_uri())) {
+      return(NULL)
+    }
+    if (!has_ns && is.null(pq$ns) && !is.null(pq$prefix) && pq$prefix %in% c("xsd", "xs")) {
+      reg_meta <- if (inherits(schema, "soapr_schema_registry")) {
+        schema
+      } else {
+        attr(schema, "soapr_registry")
+      }
+      ns_map <- if (!is.null(reg_meta)) reg_meta$namespaces else NULL
+      mapped <- if (!is.null(ns_map) && pq$prefix %in% names(ns_map)) unname(ns_map[[pq$prefix]]) else NULL
+      has_collision <- !is.null(reg_meta$prefix_collisions) && pq$prefix %in% names(reg_meta$prefix_collisions)
+      is_xsd_prefix <- !has_collision && (is.null(mapped) || identical(mapped, soap_xsd_ns_uri()))
+      has_literal <- !is.null(schema) && !inherits(schema, "soapr_schema_registry") && !is.null(schema[[name]])
+      if (is_xsd_prefix && !has_literal) {
+        return(NULL)
+      }
+    }
+  }
+
+  reg <- soap_as_registry(schema)
   if (is.null(pq)) {
     if (error_on_missing) {
+      cands <- soap_collect_candidates(reg, prefer_elements = identical(domain, "elements_first"))
       soap_abort_missing_type(name, cands, reg = reg, call_hint = call_hint, call = call)
     }
     return(NULL)
   }
 
+  dom_key <- if (identical(domain, "elements_first")) "elements_first" else "types_first"
+  idx <- reg$indices[[dom_key]]
+  cands <- idx$candidates
+
   # Explicit ns argument
-  if (soap_is_nonempty_scalar(ns)) {
-    target_ns <- trimws(as.character(ns))
-    if (!is.null(pq$ns) && !identical(pq$ns, target_ns)) {
-      pq_ns <- pq$ns
-      pq_loc <- pq$local
-      soap_abort_type(
-        soap_escape_cli_braces(c(
-          sprintf("Conflicting namespace for '%s'.", pq_loc),
-          "x" = sprintf("QName specifies '%s', while `ns` is '%s'.", pq_ns, target_ns)
-        )),
-        type_name = name,
-        namespaces = unique(c(pq_ns, target_ns)),
-        call = call
-      )
-    }
-    matches <- Filter(function(c) identical(c$local, pq$local) && identical(c$ns, target_ns), cands)
-    if (length(matches) == 0L && target_ns %in% names(reg$namespaces)) {
+  if (has_ns) {
+    hit_i <- idx$by_qname[[paste0("{", target_ns, "}", pq$local)]]
+    if (is.null(hit_i) && target_ns %in% names(reg$namespaces)) {
       mapped_ns <- unname(reg$namespaces[[target_ns]])
-      matches <- Filter(function(c) identical(c$local, pq$local) && identical(c$ns, mapped_ns), cands)
+      hit_i <- idx$by_qname[[paste0("{", mapped_ns, "}", pq$local)]]
     }
-    if (length(matches) > 0L) {
-      return(soap_pick_candidate_by_domain(matches, domain))
+    if (!is.null(hit_i)) {
+      return(cands[[hit_i]])
     }
     if (error_on_missing) {
       soap_abort_missing_type(
@@ -519,9 +663,9 @@ soap_resolve_candidate <- function(
 
   # Expanded QName: {ns}local
   if (isTRUE(pq$is_expanded)) {
-    matches <- Filter(function(c) identical(c$local, pq$local) && identical(c$ns, pq$ns), cands)
-    if (length(matches) > 0L) {
-      return(soap_pick_candidate_by_domain(matches, domain))
+    hit_i <- idx$by_qname[[paste0("{", pq$ns, "}", pq$local)]]
+    if (!is.null(hit_i)) {
+      return(cands[[hit_i]])
     }
     if (error_on_missing) {
       soap_abort_missing_type(
@@ -544,21 +688,41 @@ soap_resolve_candidate <- function(
     } else if (!is.null(reg$namespaces) && pq$prefix %in% names(reg$namespaces)) {
       prefix_uris <- unname(reg$namespaces[[pq$prefix]])
     }
-    if (length(prefix_uris) > 0L) {
-      matches <- Filter(
-        function(c) identical(c$local, pq$local) && !is.null(c$ns) && c$ns %in% prefix_uris,
-        cands
-      )
-      ns_vals <- unique(vapply(
-        matches,
-        function(c) if (soap_is_nonempty_scalar(c$ns)) c$ns else "",
-        character(1)
-      ))
-      if (length(ns_vals) == 1L) {
-        return(soap_pick_candidate_by_domain(matches, domain))
+    if (length(prefix_uris) == 1L) {
+      hit_i <- idx$by_qname[[paste0("{", prefix_uris[[1L]], "}", pq$local)]]
+      if (!is.null(hit_i)) {
+        return(cands[[hit_i]])
       }
-      if (length(ns_vals) > 1L) {
+      if (error_on_missing) {
+        soap_abort_missing_type(
+          name,
+          cands,
+          reg = reg,
+          local_name = pq$local,
+          call_hint = call_hint,
+          call = call
+        )
+      }
+      return(NULL)
+    }
+    if (length(prefix_uris) > 1L) {
+      matched_idxs <- integer(0)
+      for (uri in prefix_uris) {
+        hit_i <- idx$by_qname[[paste0("{", uri, "}", pq$local)]]
+        if (!is.null(hit_i)) {
+          matched_idxs <- c(matched_idxs, hit_i)
+        }
+      }
+      if (length(matched_idxs) == 1L) {
+        return(cands[[matched_idxs[[1L]]]])
+      }
+      if (length(matched_idxs) > 1L) {
         if (error_on_ambiguous) {
+          loc_idxs <- idx$by_local[[pq$local]]
+          matches <- Filter(
+            function(c) !is.null(c$ns) && c$ns %in% prefix_uris,
+            cands[loc_idxs]
+          )
           soap_abort_ambiguous_type(pq$local, matches, reg, call_hint = call_hint, call = call)
         }
         return(NULL)
@@ -602,8 +766,13 @@ soap_resolve_candidate <- function(
   }
 
   # Bare local name
-  matches <- Filter(function(c) identical(c$local, pq$local), cands)
-  if (length(matches) == 0L) {
+  hit_i <- idx$unique_local[[pq$local]]
+  if (!is.null(hit_i)) {
+    return(cands[[hit_i]])
+  }
+
+  loc_idxs <- idx$by_local[[pq$local]]
+  if (length(loc_idxs) == 0L) {
     if (error_on_missing) {
       soap_abort_missing_type(
         name,
@@ -617,17 +786,8 @@ soap_resolve_candidate <- function(
     return(NULL)
   }
 
-  distinct_ns <- unique(vapply(
-    matches,
-    function(c) if (soap_is_nonempty_scalar(c$ns)) c$ns else "",
-    character(1)
-  ))
-  if (length(distinct_ns) == 1L) {
-    return(soap_pick_candidate_by_domain(matches, domain))
-  }
-
   if (error_on_ambiguous) {
-    soap_abort_ambiguous_type(pq$local, matches, reg, call_hint = call_hint, call = call)
+    soap_abort_ambiguous_type(pq$local, cands[loc_idxs], reg, call_hint = call_hint, call = call)
   }
   NULL
 }

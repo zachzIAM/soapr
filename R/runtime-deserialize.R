@@ -10,6 +10,14 @@ soap_is_xsi_nil <- function(node) {
   !is.na(nil_attr) && tolower(trimws(nil_attr)) %in% c("true", "1")
 }
 
+soap_invoke_instantiator <- function(fn, type_name, value, cand = NULL) {
+  if (!is.null(cand) && "cand" %in% names(formals(fn))) {
+    fn(type_name, value, cand = cand)
+  } else {
+    fn(type_name, value)
+  }
+}
+
 soap_resolve_xsi_type <- function(node, schema = NULL) {
   xsi_type <- xml2::xml_attr(
     node,
@@ -25,6 +33,13 @@ soap_resolve_xsi_type <- function(node, schema = NULL) {
 
   q <- soap_resolve_xml_qname(trimws(xsi_type), node = node)
   if (is.null(q)) {
+    return(NULL)
+  }
+
+  if (identical(q$ns, soap_xsd_ns_uri())) {
+    if (q$local %in% soap_builtin_xsd_types()) {
+      return(q$local)
+    }
     return(NULL)
   }
 
@@ -52,15 +67,23 @@ soap_deserialize_dynamic <- function(
   type_name,
   schema,
   instantiate_complex = NULL,
-  instantiate_leaf = NULL
+  instantiate_leaf = NULL,
+  cand = NULL
 ) {
+  if (!is.null(schema) && (!inherits(schema, "soapr_schema_registry") || is.null(schema$indices))) {
+    schema <- soap_as_registry(schema)
+  }
+
   children <- xml2::xml_children(node)
 
   if (length(children) == 0L) {
     val <- xml2::xml_text(node)
     converted <- soap_convert_builtin_type(val, type_name)
     if (!is.null(instantiate_leaf)) {
-      parsed <- tryCatch(instantiate_leaf(type_name, converted), error = function(e) NULL)
+      parsed <- tryCatch(
+        soap_invoke_instantiator(instantiate_leaf, type_name, converted, cand = cand),
+        error = function(e) NULL
+      )
       if (!is.null(parsed)) {
         return(parsed)
       }
@@ -74,7 +97,8 @@ soap_deserialize_dynamic <- function(
     local_child_name <- gsub("^.*:", "", child_name)
     child_ns <- soap_node_ns_uri(child)
     child_target <- local_child_name
-    if (soap_is_nonempty_scalar(child_ns) && !is.null(schema)) {
+    child_cand <- NULL
+    if (soap_is_nonempty_scalar(child_ns) && !identical(child_ns, soap_xsd_ns_uri()) && !is.null(schema)) {
       child_cand <- soap_resolve_candidate(local_child_name, ns = child_ns, schema = schema, domain = "types_first")
       if (!is.null(child_cand)) {
         child_target <- child_cand$key
@@ -86,7 +110,8 @@ soap_deserialize_dynamic <- function(
       child_target,
       schema,
       instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf
+      instantiate_leaf = instantiate_leaf,
+      cand = child_cand
     )
 
     if (!local_child_name %in% names(res)) {
@@ -107,7 +132,10 @@ soap_deserialize_dynamic <- function(
   }
 
   if (!is.null(instantiate_complex)) {
-    parsed <- tryCatch(instantiate_complex(type_name, res), error = function(e) NULL)
+    parsed <- tryCatch(
+      soap_invoke_instantiator(instantiate_complex, type_name, res, cand = cand),
+      error = function(e) NULL
+    )
     if (!is.null(parsed) && inherits(parsed, "soap_object")) {
       return(parsed)
     }
@@ -127,22 +155,33 @@ soap_deserialize <- function(
   type_name,
   schema,
   instantiate_complex = NULL,
-  instantiate_leaf = NULL
+  instantiate_leaf = NULL,
+  cand = NULL
 ) {
+  if (!is.null(schema) && (!inherits(schema, "soapr_schema_registry") || is.null(schema$indices))) {
+    schema <- soap_as_registry(schema)
+  }
+
   xsi_type <- soap_resolve_xsi_type(node, schema)
   if (!is.null(xsi_type) && !identical(xsi_type, type_name)) {
     type_name <- xsi_type
+    cand <- NULL
   }
 
   if (soap_is_xsi_nil(node)) {
     resolved_key <- type_name
+    nil_cand <- cand
+    nil_unresolved <- FALSE
     visited_nil <- character(0)
     repeat {
       if (!soap_is_nonempty_scalar(resolved_key) || resolved_key %in% visited_nil) {
         break
       }
       visited_nil <- c(visited_nil, resolved_key)
-      nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
+      if (is.null(nil_cand)) {
+        nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
+      }
+      nil_unresolved <- FALSE
       if (is.null(nil_cand) || !identical(nil_cand$def$kind, "element")) {
         break
       }
@@ -151,8 +190,12 @@ soap_deserialize <- function(
         break
       }
       resolved_key <- next_t
+      nil_cand <- NULL
+      nil_unresolved <- TRUE
     }
-    nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
+    if (nil_unresolved && is.null(nil_cand) && soap_is_nonempty_scalar(resolved_key)) {
+      nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
+    }
     nil_def <- if (!is.null(nil_cand)) nil_cand$def else NULL
     if (!is.null(nil_def) && identical(nil_def$kind, "complex")) {
       return(NULL)
@@ -164,7 +207,9 @@ soap_deserialize <- function(
     return(soap_convert_builtin_type(NA, resolved_key))
   }
 
-  cand <- soap_resolve_candidate(type_name, schema = schema, domain = "types_first")
+  if (is.null(cand)) {
+    cand <- soap_resolve_candidate(type_name, schema = schema, domain = "types_first")
+  }
   if (is.null(cand)) {
     if (length(xml2::xml_children(node)) == 0L) {
       val <- xml2::xml_text(node)
@@ -175,7 +220,8 @@ soap_deserialize <- function(
       type_name,
       schema,
       instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf
+      instantiate_leaf = instantiate_leaf,
+      cand = NULL
     ))
   }
 
@@ -203,7 +249,8 @@ soap_deserialize <- function(
       cand$key,
       schema,
       instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf
+      instantiate_leaf = instantiate_leaf,
+      cand = cand
     ))
   }
 
@@ -267,13 +314,15 @@ soap_deserialize <- function(
     }
 
     elem_target <- soap_first_nonempty(elem_def$type_qname, elem_def$type)
+    elem_cand <- soap_resolve_candidate(elem_target, schema = schema, domain = "types_first")
     child_vals <- lapply(matching_children, function(child) {
       soap_deserialize(
         child,
         elem_target,
         schema,
         instantiate_complex = instantiate_complex,
-        instantiate_leaf = instantiate_leaf
+        instantiate_leaf = instantiate_leaf,
+        cand = elem_cand
       )
     })
 
@@ -288,7 +337,10 @@ soap_deserialize <- function(
   }
 
   if (!is.null(instantiate_complex)) {
-    parsed <- tryCatch(instantiate_complex(cand$key, obj), error = function(e) NULL)
+    parsed <- tryCatch(
+      soap_invoke_instantiator(instantiate_complex, cand$key, obj, cand = cand),
+      error = function(e) NULL
+    )
     if (!is.null(parsed) && inherits(parsed, "soap_object")) {
       for (nf in null_fields) {
         parsed[nf] <- list(NULL)
@@ -324,6 +376,9 @@ soap_extract_response_object <- function(content, schema, deserialize_fn, output
     return(NULL)
   }
 
+  raw_schema <- schema
+  reg_schema <- if (!is.null(schema)) soap_as_registry(schema) else NULL
+
   response_node <- body_children[[1]]
   response_name <- xml2::xml_name(response_node)
   local_name <- gsub("^.*:", "", response_name)
@@ -331,7 +386,7 @@ soap_extract_response_object <- function(content, schema, deserialize_fn, output
 
   # Prefer declared WSDL <output> message element when the body wrapper matches it
   if (soap_is_nonempty_scalar(output_element)) {
-    out_cand <- soap_resolve_candidate(output_element, schema = schema, domain = "elements_first")
+    out_cand <- soap_resolve_candidate(output_element, schema = reg_schema, domain = "elements_first")
     if (!is.null(out_cand)) {
       ns_matches <- !soap_is_nonempty_scalar(resp_ns) ||
         !soap_is_nonempty_scalar(out_cand$ns) ||
@@ -350,7 +405,7 @@ soap_extract_response_object <- function(content, schema, deserialize_fn, output
 
   # Fallback: match body child element by QName, then local name
   if (soap_is_nonempty_scalar(resp_ns)) {
-    resp_cand <- soap_resolve_candidate(local_name, ns = resp_ns, schema = schema, domain = "elements_first")
+    resp_cand <- soap_resolve_candidate(local_name, ns = resp_ns, schema = reg_schema, domain = "elements_first")
     if (!is.null(resp_cand)) {
       if (identical(resp_cand$def$kind, "element")) {
         target <- soap_first_nonempty(resp_cand$def$type_qname, resp_cand$def$type)
@@ -362,9 +417,9 @@ soap_extract_response_object <- function(content, schema, deserialize_fn, output
     }
   }
 
-  bare_cand <- soap_resolve_candidate(response_name, schema = schema, domain = "elements_first")
+  bare_cand <- soap_resolve_candidate(response_name, schema = reg_schema, domain = "elements_first")
   if (is.null(bare_cand) && !identical(local_name, response_name)) {
-    bare_cand <- soap_resolve_candidate(local_name, schema = schema, domain = "elements_first")
+    bare_cand <- soap_resolve_candidate(local_name, schema = reg_schema, domain = "elements_first")
   }
   if (!is.null(bare_cand)) {
     if (identical(bare_cand$def$kind, "element")) {
@@ -376,10 +431,10 @@ soap_extract_response_object <- function(content, schema, deserialize_fn, output
     return(deserialize_fn(response_node, bare_cand$key))
   }
 
-  if (!is.null(schema[[response_name]])) {
+  if (!is.null(raw_schema[[response_name]])) {
     return(deserialize_fn(response_node, response_name))
   }
-  if (!is.null(schema[[local_name]])) {
+  if (!is.null(raw_schema[[local_name]])) {
     return(deserialize_fn(response_node, local_name))
   }
 

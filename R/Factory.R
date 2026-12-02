@@ -91,99 +91,7 @@ Factory <- R6::R6Class(
         error_on_ambiguous = TRUE,
         call_hint = "factory$create"
       )
-      type_def <- cand$def
-      local_name <- cand$local
-      type_ns <- cand$ns
-
-      if (type_def$kind == "simple") {
-        base <- type_def$base %||% "xsd:string"
-
-        val <- if (length(args) > 0) args[[1]] else NA
-        if (!is.null(names(args)) && !is.null(args[["value"]])) {
-          val <- args[["value"]]
-        }
-        return(self$convert_builtin_type(val, base))
-      }
-
-      if (type_def$kind == "element") {
-        elem_target <- soap_first_nonempty(type_def$type_qname, type_def$type)
-        if (soap_is_nonempty_scalar(elem_target)) {
-          target_cand <- soap_resolve_candidate(elem_target, schema = self$types, domain = "types_first")
-          if (!is.null(target_cand) && !identical(target_cand$key, cand$key)) {
-            return(do.call(self$create, c(list(type_name = target_cand$key), args)))
-          }
-        }
-        arg_name <- type_def$name
-        val <- if (length(args) > 0) args[[1]] else NA
-        if (!is.null(names(args)) && !is.null(args[[arg_name]])) {
-          val <- args[[arg_name]]
-        }
-        return(self$convert_builtin_type(val, type_def$type %||% "xsd:string"))
-      }
-
-      obj <- list()
-
-      # Add attributes
-      for (attr_name in names(type_def$attributes)) {
-        attr_def <- type_def$attributes[[attr_name]]
-
-        # Check initialization args
-        if (!is.null(args[[attr_name]])) {
-          obj[[attr_name]] <- args[[attr_name]]
-        } else {
-          default_val <- attr_def$default
-          if (!is.null(default_val)) {
-            obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
-          } else {
-            obj[[attr_name]] <- NA
-          }
-        }
-      }
-
-      # Add elements
-      for (elem_name in names(type_def$elements)) {
-        elem_def <- type_def$elements[[elem_name]]
-
-        # Check initialization args
-        if (!is.null(args[[elem_name]])) {
-          obj[[elem_name]] <- args[[elem_name]]
-        } else {
-          default_val <- elem_def$default
-
-          if (!is.null(default_val)) {
-            obj[[elem_name]] <- self$convert_builtin_type(default_val, elem_def$type)
-          } else if (!is.na(elem_def$maxOccurs) && elem_def$maxOccurs == "unbounded") {
-            obj[[elem_name]] <- list()
-          } else {
-            obj[[elem_name]] <- NA
-          }
-        }
-      }
-
-      # Add text content field for simpleContent types
-      if (isTRUE(type_def$simple_content)) {
-        val_field <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
-        if (!is.null(args[[val_field]])) {
-          obj[[val_field]] <- args[[val_field]]
-        } else if (length(args) > 0L && (is.null(names(args)) || !nzchar(names(args)[1]))) {
-          obj[[val_field]] <- args[[1]]
-        } else {
-          obj[[val_field]] <- NA
-        }
-      }
-
-      # Add class and type attributes
-      class(obj) <- c("soap_object", "list")
-      attr(obj, "soap_type") <- local_name
-      if (soap_is_nonempty_scalar(type_ns)) {
-        attr(obj, "soap_ns") <- type_ns
-      }
-      attr(obj, "soap_attrs") <- names(type_def$attributes)
-      if (isTRUE(type_def$simple_content)) {
-        attr(obj, "soap_simple_content") <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
-      }
-
-      return(obj)
+      private$create_from_candidate(cand, args)
     },
 
     #' @description
@@ -289,24 +197,13 @@ Factory <- R6::R6Class(
     #' @return The deserialized R object.
     deserialize = function(node, type_name, ns = NULL) {
       target <- if (soap_is_nonempty_scalar(ns)) soap_format_qname(type_name, ns) else type_name
+      hooks <- private$make_deserialize_hooks()
       soap_deserialize(
         node = node,
         type_name = target,
         schema = self$types,
-        instantiate_complex = function(t_name, obj) {
-          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
-          if (!is.null(cand) && identical(cand$def$kind, "complex")) {
-            return(do.call(self$create, c(list(type_name = cand$key), obj)))
-          }
-          NULL
-        },
-        instantiate_leaf = function(t_name, converted) {
-          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
-          if (!is.null(cand)) {
-            return(do.call(self$create, list(type_name = cand$key, converted)))
-          }
-          NULL
-        }
+        instantiate_complex = hooks$instantiate_complex,
+        instantiate_leaf = hooks$instantiate_leaf
       )
     },
 
@@ -317,24 +214,13 @@ Factory <- R6::R6Class(
     #' @param ns Optional namespace URI to disambiguate colliding type names.
     deserialize_dynamic = function(node, type_name, ns = NULL) {
       target <- if (soap_is_nonempty_scalar(ns)) soap_format_qname(type_name, ns) else type_name
+      hooks <- private$make_deserialize_hooks()
       soap_deserialize_dynamic(
         node = node,
         type_name = target,
         schema = self$types,
-        instantiate_complex = function(t_name, obj) {
-          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
-          if (!is.null(cand) && identical(cand$def$kind, "complex")) {
-            return(do.call(self$create, c(list(type_name = cand$key), obj)))
-          }
-          NULL
-        },
-        instantiate_leaf = function(t_name, converted) {
-          cand <- soap_resolve_candidate(t_name, schema = self$types, domain = "types_first")
-          if (!is.null(cand)) {
-            return(do.call(self$create, list(type_name = cand$key, converted)))
-          }
-          NULL
-        }
+        instantiate_complex = hooks$instantiate_complex,
+        instantiate_leaf = hooks$instantiate_leaf
       )
     },
 
@@ -363,6 +249,124 @@ Factory <- R6::R6Class(
     #' @return Invisibly returns the type definition list.
     describe_type = function(name, ns = NULL) {
       soap_describe_type(name, self$types, ns = ns)
+    }
+  ),
+  private = list(
+    create_from_candidate = function(cand, args) {
+      type_def <- cand$def
+      local_name <- cand$local
+      type_ns <- cand$ns
+
+      if (type_def$kind == "simple") {
+        base <- type_def$base %||% "xsd:string"
+
+        val <- if (length(args) > 0) args[[1]] else NA
+        if (!is.null(names(args)) && !is.null(args[["value"]])) {
+          val <- args[["value"]]
+        }
+        return(self$convert_builtin_type(val, base))
+      }
+
+      if (type_def$kind == "element") {
+        elem_target <- soap_first_nonempty(type_def$type_qname, type_def$type)
+        if (soap_is_nonempty_scalar(elem_target)) {
+          target_cand <- soap_resolve_candidate(elem_target, schema = self$types, domain = "types_first")
+          if (!is.null(target_cand) && !identical(target_cand$key, cand$key)) {
+            return(private$create_from_candidate(target_cand, args))
+          }
+        }
+        arg_name <- type_def$name
+        val <- if (length(args) > 0) args[[1]] else NA
+        if (!is.null(names(args)) && !is.null(args[[arg_name]])) {
+          val <- args[[arg_name]]
+        }
+        return(self$convert_builtin_type(val, type_def$type %||% "xsd:string"))
+      }
+
+      obj <- list()
+
+      # Add attributes
+      for (attr_name in names(type_def$attributes)) {
+        attr_def <- type_def$attributes[[attr_name]]
+
+        if (!is.null(args[[attr_name]])) {
+          obj[[attr_name]] <- args[[attr_name]]
+        } else {
+          default_val <- attr_def$default
+          if (!is.null(default_val)) {
+            obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
+          } else {
+            obj[[attr_name]] <- NA
+          }
+        }
+      }
+
+      # Add elements
+      for (elem_name in names(type_def$elements)) {
+        elem_def <- type_def$elements[[elem_name]]
+
+        if (!is.null(args[[elem_name]])) {
+          obj[[elem_name]] <- args[[elem_name]]
+        } else {
+          default_val <- elem_def$default
+
+          if (!is.null(default_val)) {
+            obj[[elem_name]] <- self$convert_builtin_type(default_val, elem_def$type)
+          } else if (!is.na(elem_def$maxOccurs) && elem_def$maxOccurs == "unbounded") {
+            obj[[elem_name]] <- list()
+          } else {
+            obj[[elem_name]] <- NA
+          }
+        }
+      }
+
+      # Add text content field for simpleContent types
+      if (isTRUE(type_def$simple_content)) {
+        val_field <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
+        if (!is.null(args[[val_field]])) {
+          obj[[val_field]] <- args[[val_field]]
+        } else if (length(args) > 0L && (is.null(names(args)) || !nzchar(names(args)[1]))) {
+          obj[[val_field]] <- args[[1]]
+        } else {
+          obj[[val_field]] <- NA
+        }
+      }
+
+      class(obj) <- c("soap_object", "list")
+      attr(obj, "soap_type") <- local_name
+      if (soap_is_nonempty_scalar(type_ns)) {
+        attr(obj, "soap_ns") <- type_ns
+      }
+      attr(obj, "soap_attrs") <- names(type_def$attributes)
+      if (isTRUE(type_def$simple_content)) {
+        attr(obj, "soap_simple_content") <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
+      }
+
+      obj
+    },
+
+    make_deserialize_hooks = function() {
+      schema <- self$types
+      list(
+        instantiate_complex = function(t_name, obj, cand = NULL) {
+          if (is.null(cand)) {
+            cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+          }
+          if (!is.null(cand) && identical(cand$def$kind, "complex")) {
+            return(private$create_from_candidate(cand, obj))
+          }
+          NULL
+        },
+        instantiate_leaf = function(t_name, converted, cand = NULL) {
+          if (is.null(cand)) {
+            cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+          }
+          if (!is.null(cand)) {
+            return(private$create_from_candidate(cand, list(converted)))
+          }
+          NULL
+        }
+      )
     }
   )
 )

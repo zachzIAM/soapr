@@ -539,7 +539,7 @@ xsd_parse_schema_registry <- function(schemas, doc_ns = NULL) {
     }
   }
 
-  structure(
+  soap_index_registry(structure(
     list(
       types = reg_types,
       elements = reg_elements,
@@ -547,7 +547,7 @@ xsd_parse_schema_registry <- function(schemas, doc_ns = NULL) {
       prefix_collisions = ns_info$prefix_collisions
     ),
     class = "soapr_schema_registry"
-  )
+  ))
 }
 
 xsd_get_type_definitions <- function(schemas, doc_ns = NULL) {

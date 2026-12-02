@@ -37,34 +37,54 @@ get_soap_envelope_ns <- soap_envelope_ns
 
 build_soap_content_type <- soap_content_type
 
-resolve_static_factory_ctor <- function(factory, t_name, schema = NULL) {
+lookup_ctor_name <- function(key, ctor_map) {
+  if (is.null(ctor_map) || !soap_is_nonempty_scalar(key)) {
+    return(NULL)
+  }
+  if (is.list(ctor_map)) {
+    return(ctor_map[[key]])
+  }
+  if (key %in% names(ctor_map)) {
+    return(ctor_map[[key]])
+  }
+  NULL
+}
+
+resolve_static_factory_ctor <- function(
+  factory,
+  t_name,
+  schema = NULL,
+  cand = NULL,
+  factory_names = NULL,
+  ctor_map = NULL
+) {
   if (is.null(factory) || !soap_is_nonempty_scalar(t_name)) {
     return(NULL)
   }
-  factory_names <- names(factory)
-  ctor_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
-    get(".soapr_type_constructors", inherits = TRUE)
-  } else {
-    NULL
+  if (is.null(factory_names)) {
+    factory_names <- names(factory)
   }
-  if (!is.null(ctor_map) && t_name %in% names(ctor_map)) {
-    mapped <- ctor_map[[t_name]]
-    if (mapped %in% factory_names) {
-      return(mapped)
-    }
+  if (is.null(ctor_map) && exists(".soapr_type_constructors", inherits = TRUE)) {
+    ctor_map <- get(".soapr_type_constructors", inherits = TRUE)
+  }
+  mapped <- lookup_ctor_name(t_name, ctor_map)
+  if (soap_is_nonempty_scalar(mapped) && mapped %in% factory_names) {
+    return(mapped)
   }
   if (t_name %in% factory_names) {
     return(t_name)
   }
-  cand <- if (!is.null(schema)) soap_resolve_candidate(t_name, schema = schema, domain = "types_first") else NULL
-  if (!is.null(cand) && !is.null(ctor_map) && cand$key %in% names(ctor_map)) {
-    mapped <- ctor_map[[cand$key]]
-    if (mapped %in% factory_names) {
+  if (is.null(cand) && !is.null(schema)) {
+    cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+  }
+  if (!is.null(cand)) {
+    mapped <- lookup_ctor_name(cand$key, ctor_map)
+    if (soap_is_nonempty_scalar(mapped) && mapped %in% factory_names) {
       return(mapped)
     }
-  }
-  if (!is.null(cand) && cand$local %in% factory_names) {
-    return(cand$local)
+    if (cand$local %in% factory_names) {
+      return(cand$local)
+    }
   }
   NULL
 }
@@ -73,9 +93,25 @@ static_instantiate_complex <- function(factory, schema) {
   if (is.null(factory)) {
     return(NULL)
   }
-  function(t_name, obj) {
-    cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
-    ctor <- resolve_static_factory_ctor(factory, t_name, schema = schema)
+  factory_names <- names(factory)
+  raw_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
+    get(".soapr_type_constructors", inherits = TRUE)
+  } else {
+    NULL
+  }
+  ctor_map <- if (length(raw_map) > 0L) as.list(raw_map) else NULL
+  function(t_name, obj, cand = NULL) {
+    if (is.null(cand)) {
+      cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+    }
+    ctor <- resolve_static_factory_ctor(
+      factory,
+      t_name,
+      schema = schema,
+      cand = cand,
+      factory_names = factory_names,
+      ctor_map = ctor_map
+    )
     if (
       !is.null(ctor) &&
         !is.null(cand) &&
@@ -91,8 +127,22 @@ static_instantiate_leaf <- function(factory, schema = NULL) {
   if (is.null(factory)) {
     return(NULL)
   }
-  function(t_name, converted) {
-    ctor <- resolve_static_factory_ctor(factory, t_name, schema = schema)
+  factory_names <- names(factory)
+  raw_map <- if (exists(".soapr_type_constructors", inherits = TRUE)) {
+    get(".soapr_type_constructors", inherits = TRUE)
+  } else {
+    NULL
+  }
+  ctor_map <- if (length(raw_map) > 0L) as.list(raw_map) else NULL
+  function(t_name, converted, cand = NULL) {
+    ctor <- resolve_static_factory_ctor(
+      factory,
+      t_name,
+      schema = schema,
+      cand = cand,
+      factory_names = factory_names,
+      ctor_map = ctor_map
+    )
     if (!is.null(ctor)) {
       arg_names <- names(formals(factory[[ctor]]))
       if (length(arg_names) > 0L) {
