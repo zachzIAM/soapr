@@ -1,3 +1,8 @@
+# soapr 1.9.1 (2026-12-02)
+
+### Bug Fixes
+- add dynamic Factory enum/soap_value parity and parse XML response once from raw bytes (#90) (ea3e57c)
+
 # soapr (development version)
 
 ### Bug Fixes
