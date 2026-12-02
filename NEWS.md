@@ -1,3 +1,8 @@
+# soapr 1.8.2 (2026-12-02)
+
+### Bug Fixes
+- index QName schema registry and eliminate O(n) deserialization lookups (#84) (5e4796c)
+
 # soapr 1.8.1 (2026-12-02)
 
 ### Bug Fixes
