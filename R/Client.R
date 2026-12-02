@@ -349,7 +349,7 @@ Client <- R6::R6Class(
       )
 
       # Check for SOAP Fault
-      self$handle_fault(response, call = parent.frame())
+      self$handle_fault(response, doc = parsed_xml, call = parent.frame())
 
       # Parse Response
       content <- if (!is.null(parsed_xml)) {
@@ -371,10 +371,12 @@ Client <- R6::R6Class(
     #' @description
     #' Handle SOAP Faults.
     #' @param response An \code{httr2_response} object.
+    #' @param doc Optional pre-parsed \code{xml_document} to reuse for fault inspection.
     #' @param call Execution environment used for error call attribution.
-    handle_fault = function(response, call = parent.frame()) {
+    handle_fault = function(response, doc = NULL, call = parent.frame()) {
       soap_handle_fault(
         response = response,
+        doc = doc,
         deserialize_fn = function(r) self$serializer$deserialize_response(r),
         call = call
       )

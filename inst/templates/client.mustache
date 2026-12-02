@@ -274,7 +274,7 @@ Client <- R6::R6Class(
         xml = parsed_xml
       )
 
-      handle_fault(response, call = parent.frame())
+      handle_fault(response, doc = parsed_xml, call = parent.frame())
       content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response, call = parent.frame())
       if (isTRUE(self$verbose)) {
         soap_log_response(soap_version = soap_version, response = response, content = content)

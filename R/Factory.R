@@ -116,15 +116,20 @@ Factory <- R6::R6Class(
 
       if (type_def$kind == "simple") {
         base <- type_def$base %||% "xsd:string"
-        return(self$convert_builtin_type(data, base))
+        if (!is.null(type_def$values) && length(type_def$values) > 0L) {
+          soap_validate_enum(data, type_def$values, local_name)
+        }
+        return(soap_as_value(self$convert_builtin_type(data, base), local_name, type_ns))
       }
 
       obj <- data
+      data_names <- names(data)
 
       # 1. Attributes
       for (attr_name in names(type_def$attributes)) {
+        attr_def <- type_def$attributes[[attr_name]]
+        private$validate_enum_field(attr_name, attr_def, data, data_names, local_name, check_required = FALSE)
         if (is.null(obj[[attr_name]])) {
-          attr_def <- type_def$attributes[[attr_name]]
           default_val <- attr_def$default
           if (!is.null(default_val)) {
             obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
@@ -136,8 +141,9 @@ Factory <- R6::R6Class(
 
       # 2. Elements
       for (elem_name in names(type_def$elements)) {
+        elem_def <- type_def$elements[[elem_name]]
+        private$validate_enum_field(elem_name, elem_def, data, data_names, local_name, check_required = FALSE)
         if (is.null(obj[[elem_name]])) {
-          elem_def <- type_def$elements[[elem_name]]
           default_val <- elem_def$default
 
           if (!is.null(default_val)) {
@@ -252,6 +258,25 @@ Factory <- R6::R6Class(
     }
   ),
   private = list(
+    validate_enum_field = function(item_name, item_def, args, arg_names, owner_name, check_required = TRUE) {
+      choices <- soap_enum_choices(item_def, self$types)
+      if (is.null(choices)) {
+        return(invisible(NULL))
+      }
+      is_supplied <- !is.null(arg_names) && item_name %in% arg_names
+      if (is_supplied) {
+        soap_validate_enum(args[[item_name]], choices, item_name)
+      } else if (check_required && soap_item_is_required(item_def)) {
+        soap_abort_type(
+          soap_escape_cli_braces(
+            sprintf("Required argument `%s` is missing for type '%s'.", item_name, owner_name)
+          ),
+          type_name = owner_name
+        )
+      }
+      invisible(NULL)
+    },
+
     create_from_candidate = function(cand, args) {
       type_def <- cand$def
       local_name <- cand$local
@@ -264,7 +289,10 @@ Factory <- R6::R6Class(
         if (!is.null(names(args)) && !is.null(args[["value"]])) {
           val <- args[["value"]]
         }
-        return(self$convert_builtin_type(val, base))
+        if (!is.null(type_def$values) && length(type_def$values) > 0L) {
+          soap_validate_enum(val, type_def$values, local_name)
+        }
+        return(soap_as_value(self$convert_builtin_type(val, base), local_name, type_ns))
       }
 
       if (type_def$kind == "element") {
@@ -280,14 +308,16 @@ Factory <- R6::R6Class(
         if (!is.null(names(args)) && !is.null(args[[arg_name]])) {
           val <- args[[arg_name]]
         }
-        return(self$convert_builtin_type(val, type_def$type %||% "xsd:string"))
+        return(soap_as_value(self$convert_builtin_type(val, type_def$type %||% "xsd:string"), local_name, type_ns))
       }
 
       obj <- list()
+      arg_names <- names(args)
 
       # Add attributes
       for (attr_name in names(type_def$attributes)) {
         attr_def <- type_def$attributes[[attr_name]]
+        private$validate_enum_field(attr_name, attr_def, args, arg_names, local_name)
 
         if (!is.null(args[[attr_name]])) {
           obj[[attr_name]] <- args[[attr_name]]
@@ -304,6 +334,7 @@ Factory <- R6::R6Class(
       # Add elements
       for (elem_name in names(type_def$elements)) {
         elem_def <- type_def$elements[[elem_name]]
+        private$validate_enum_field(elem_name, elem_def, args, arg_names, local_name)
 
         if (!is.null(args[[elem_name]])) {
           obj[[elem_name]] <- args[[elem_name]]

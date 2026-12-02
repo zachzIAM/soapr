@@ -23,8 +23,8 @@ get_header_ci <- soap_get_header_ci
 
 deserialize_response <- soap_deserialize_response
 
-handle_fault <- function(response, call = parent.frame()) {
-  soap_handle_fault(response, call = call)
+handle_fault <- function(response, doc = NULL, call = parent.frame()) {
+  soap_handle_fault(response, doc = doc, call = call)
 }
 
 parse_xsd_date <- soap_parse_xsd_date

@@ -237,13 +237,15 @@ The result of the operation.
 \subsection{Method \code{handle_fault()}}{
 Handle SOAP Faults.
 \subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$handle_fault(response, call = parent.frame())}\if{html}{\out{</div>}}
+\if{html}{\out{<div class="r">}}\preformatted{Client$handle_fault(response, doc = NULL, call = parent.frame())}\if{html}{\out{</div>}}
 }
 
 \subsection{Arguments}{
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{response}}{An \code{httr2_response} object.}
+
+\item{\code{doc}}{Optional pre-parsed \code{xml_document} to reuse for fault inspection.}
 
 \item{\code{call}}{Execution environment used for error call attribution.}
 }

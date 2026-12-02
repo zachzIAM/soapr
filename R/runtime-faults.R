@@ -199,13 +199,16 @@ soap_parse_fault <- function(fault_node, ns = NULL) {
 
 soap_handle_fault <- function(
   response,
+  doc = NULL,
   deserialize_fn = soap_deserialize_response,
   call = parent.frame()
 ) {
-  doc <- tryCatch(
-    deserialize_fn(response),
-    error = function(e) NULL
-  )
+  if (is.null(doc)) {
+    doc <- tryCatch(
+      deserialize_fn(response),
+      error = function(e) NULL
+    )
+  }
 
   if (is.null(doc)) {
     httr2::resp_check_status(response)

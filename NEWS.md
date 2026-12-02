@@ -1,3 +1,11 @@
+# soapr (development version)
+
+### Bug Fixes
+- Dynamic `Factory$create()` and `Factory$from_list()` now return `soap_value`-classed objects (with `soap_type` and `soap_ns`) for simple types and validate enumerated simple types, enum-typed attributes/elements, and required enum fields identically to generated `TypeFactory` constructors. Scripts that previously passed invalid enum values or omitted required enum fields in `Factory$create()` will now raise a `soap_type_error`.
+
+### Performance
+- Avoid parsing the HTTP response XML twice per operation call by passing `parsed_xml` into `soap_handle_fault()`, and parse directly from raw bytes via `xml2::read_xml(httr2::resp_body_raw(...), encoding = "UTF-8")` in `soap_deserialize_response()`.
+
 # soapr 1.9.0 (2026-12-02)
 
 ### Features

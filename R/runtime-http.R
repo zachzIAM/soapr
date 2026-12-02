@@ -184,13 +184,14 @@ soap_deserialize_response <- function(response, call = parent.frame()) {
     return(NULL)
   }
 
-  body_text <- httr2::resp_body_string(response, encoding = "UTF-8")
-  if (is.null(body_text) || length(body_text) == 0L || is.na(body_text[[1]]) || !nzchar(trimws(body_text[[1]]))) {
+  body_raw <- httr2::resp_body_raw(response)
+  ws_bytes <- as.raw(c(0x20, 0x09, 0x0a, 0x0d))
+  if (length(body_raw) == 0L || (body_raw[[1L]] %in% ws_bytes && all(body_raw %in% ws_bytes))) {
     return(NULL)
   }
 
   tryCatch(
-    xml2::read_xml(body_text[[1]]),
+    xml2::read_xml(body_raw, encoding = "UTF-8"),
     error = function(e) {
       soap_abort_response(
         "Failed to parse HTTP response body as XML.",
