@@ -1,3 +1,8 @@
+# soapr 1.8.0 (2026-12-02)
+
+### Features
+- adopt cli for structured errors and console output (#78) (#79) (9f1ff95)
+
 # soapr 1.7.0 (2026-12-01)
 
 ### Features
