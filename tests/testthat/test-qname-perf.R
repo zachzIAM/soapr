@@ -182,17 +182,48 @@ test_that("deserialization performs zero soap_collect_candidates calls on large 
     print = FALSE,
     where = ns_stat
   )
+  stat_factory <- ns_stat$TypeFactory$new()
   stat_res <- tryCatch(
     ns_stat$extract_response_object(
       doc,
       schema = ns_stat$get_schema(),
-      factory = ns_stat$TypeFactory,
+      factory = stat_factory,
       output_element = "GetPortfolioTreeResponse"
     ),
     finally = try(untrace("soap_collect_candidates", where = ns_stat), silent = TRUE)
   )
   expect_equal(stat_counter$n, 0L)
   expect_identical(stat_res, dyn_res)
+
+  # Static factory constructor lookup with bare local names, atomic ctor_map, and character(0)
+  folder_node <- xml2::xml_find_first(doc, ".//*[local-name()='Folder']")
+  dyn_folder <- ns_stat$deserialize_dynamic(
+    folder_node,
+    "Folder",
+    schema = ns_stat$get_schema(),
+    factory = stat_factory
+  )
+  expect_s3_class(dyn_folder, "soap_object")
+  expect_equal(attr(dyn_folder, "soap_type"), "Folder")
+  expect_length(dyn_folder$PfNode, 1050L)
+
+  expect_equal(
+    ns_stat$resolve_static_factory_ctor(
+      stat_factory,
+      "{http://barra.com/cp/bdti}Folder",
+      schema = ns_stat$get_schema(),
+      ctor_map = character(0)
+    ),
+    "Folder"
+  )
+  expect_null(
+    ns_stat$resolve_static_factory_ctor(
+      stat_factory,
+      "NonExistentType",
+      schema = ns_stat$get_schema(),
+      ctor_map = c("{http://barra.com/cp/bdti}Other" = "Other")
+    )
+  )
 
   # 3. Unindexed legacy plain list schema normalizes once across deep recursion
   plain_schema <- list(

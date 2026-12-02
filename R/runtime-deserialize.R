@@ -171,6 +171,7 @@ soap_deserialize <- function(
   if (soap_is_xsi_nil(node)) {
     resolved_key <- type_name
     nil_cand <- cand
+    nil_unresolved <- FALSE
     visited_nil <- character(0)
     repeat {
       if (!soap_is_nonempty_scalar(resolved_key) || resolved_key %in% visited_nil) {
@@ -180,6 +181,7 @@ soap_deserialize <- function(
       if (is.null(nil_cand)) {
         nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
       }
+      nil_unresolved <- FALSE
       if (is.null(nil_cand) || !identical(nil_cand$def$kind, "element")) {
         break
       }
@@ -189,8 +191,9 @@ soap_deserialize <- function(
       }
       resolved_key <- next_t
       nil_cand <- NULL
+      nil_unresolved <- TRUE
     }
-    if (is.null(nil_cand) && soap_is_nonempty_scalar(resolved_key)) {
+    if (nil_unresolved && is.null(nil_cand) && soap_is_nonempty_scalar(resolved_key)) {
       nil_cand <- soap_resolve_candidate(resolved_key, schema = schema, domain = "types_first")
     }
     nil_def <- if (!is.null(nil_cand)) nil_cand$def else NULL

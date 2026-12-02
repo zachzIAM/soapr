@@ -46,7 +46,8 @@ soap_parse_qname <- function(name) {
   if (n_ch == 0L) {
     return(NULL)
   }
-  if (substr(s, 1L, 1L) <= " " || substr(s, n_ch, n_ch) <= " ") {
+  ws_chars <- c(" ", "\t", "\r", "\n")
+  if (substr(s, 1L, 1L) %in% ws_chars || substr(s, n_ch, n_ch) %in% ws_chars) {
     s <- trimws(s)
     n_ch <- nchar(s)
     if (n_ch == 0L) {
