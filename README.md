@@ -300,7 +300,7 @@ svc$client$transport <- function(req) {
   article](https://zachziam.github.io/soapr/articles/multi-namespace.html)
   \| [vignettes/multi-namespace.Rmd](vignettes/multi-namespace.Rmd)
 - **Release notes**: [NEWS.md](NEWS.md)
-- **Development workflow**: See [AGENTS.md](AGENTS.md) for branch
+- **Development workflow**: See [AGENTS.md](https://github.com/zachzIAM/soapr/blob/main/AGENTS.md) for branch
   naming, Conventional Commits, dynamic/static parity rules, and pre-PR
   checks (`roxygen2::roxygenise()`, `testthat::test_local()`,
   `lintr::lint_package()`, and `rcmdcheck::rcmdcheck()`).
