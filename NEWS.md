@@ -1,3 +1,8 @@
+# soapr 1.8.1 (2026-12-02)
+
+### Bug Fixes
+- preserve HTTP session cookies and upgrade SOAP faults / static verbose parity (#80, #81) (#82) (9be139b)
+
 # soapr 1.8.0 (2026-12-02)
 
 ### Features
