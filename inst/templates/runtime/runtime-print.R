@@ -149,6 +149,9 @@ soap_print_client_summary <- function(
 }
 
 soap_describe_operation <- function(op_name, op_def, schema, call = parent.frame()) {
+  if (!soap_is_nonempty_scalar(op_name)) {
+    soap_abort_type("Operation name must be a non-empty character string.", type_name = NULL, call = call)
+  }
   if (is.null(op_def)) {
     soap_abort_type(
       soap_escape_cli_braces(sprintf("Operation '%s' not found.", op_name)),
@@ -337,6 +340,9 @@ soap_print_factory_summary <- function(
 }
 
 soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = NULL, call = parent.frame()) {
+  if (!soap_is_nonempty_scalar(type_name)) {
+    soap_abort_type("Type name must be a non-empty character string.", type_name = NULL, call = call)
+  }
   if (is.null(schema)) {
     soap_abort_type(
       soap_escape_cli_braces(sprintf("Type '%s' not found.", type_name)),

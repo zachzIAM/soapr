@@ -117,15 +117,23 @@ test_that("soapr condition hierarchy covers type, wsdl, response, validation, an
   expect_match(conditionMessage(enum_err), "FAST, SAFE")
   expect_match(deparse(enum_err$call), "Submit")
 
-  # Missing operation in describe_operation -> soap_type_error
+  # Unescaped braces in invalid enum value should not crash cli glue interpolation
+  brace_err <- tryCatch(svc$client$Submit(Mode = "{bad}"), error = function(e) e)
+  expect_s3_class(brace_err, c("soap_type_error", "soapr_error"))
+  expect_match(conditionMessage(brace_err), "\\{bad\\}")
+
+  # Missing operation / NULL schema edge cases in describe_*
   op_err <- tryCatch(svc$describe_operation("DoesNotExist"), error = function(e) e)
   expect_s3_class(op_err, c("soap_type_error", "soapr_error"))
+  expect_error(soapr:::soap_describe_type(NULL, schema = NULL), class = "soap_type_error")
+  expect_error(soapr:::soap_describe_operation(NULL, op_def = NULL, schema = NULL), class = "soap_type_error")
 
   # soap_response_error on non-XML and malformed XML responses
   resp_mode$kind <- "non_xml"
   non_xml_err <- tryCatch(svc$client$Submit(Mode = "FAST"), error = function(e) e)
   expect_s3_class(non_xml_err, c("soap_response_error", "soapr_error"))
   expect_match(conditionMessage(non_xml_err), "text/plain")
+  expect_match(deparse(non_xml_err$call), "Submit")
 
   resp_mode$kind <- "bad_xml"
   bad_xml_err <- tryCatch(svc$client$Submit(Mode = "FAST"), error = function(e) e)
@@ -147,9 +155,23 @@ test_that("soapr condition hierarchy covers type, wsdl, response, validation, an
   expect_s3_class(wsdl_parse_err, c("soap_wsdl_error", "soapr_error"))
   expect_false(is.null(wsdl_parse_err$parent))
 
-  # Base64 validation errors inherit soapr_error
+  # Base64 & WSSecurity validation errors inherit soapr_error with caller attribution
   expect_error(soapr:::soap_base64_encode(123), class = "soapr_error")
   expect_error(soapr:::soap_base64_decode("abc"), class = "soapr_error")
+
+  wsse <- WSSecurity$new()
+  wsse_ts_err <- tryCatch(wsse$timestamp(created = "not-a-timestamp"), error = function(e) e)
+  expect_s3_class(wsse_ts_err, "soapr_error")
+  expect_false(is.null(wsse_ts_err$call))
+  expect_match(paste(deparse(wsse_ts_err$call), collapse = ""), "timestamp")
+
+  wsse_nonce_err <- tryCatch(
+    wsse$username_token("u", "p", password_type = "PasswordDigest", nonce = raw(0)),
+    error = function(e) e
+  )
+  expect_s3_class(wsse_nonce_err, "soapr_error")
+  expect_false(is.null(wsse_nonce_err$call))
+  expect_match(paste(deparse(wsse_nonce_err$call), collapse = ""), "username_token")
 
   # Static package parity for soap_type_error and soap_response_error
   skip_if_not_installed("pkgload")
@@ -166,8 +188,9 @@ test_that("soapr condition hierarchy covers type, wsdl, response, validation, an
   static_type_err <- tryCatch(sc$Submit(Bill = ship_hdr, Mode = "FAST"), error = function(e) e)
   expect_s3_class(static_type_err, c("soap_type_error", "soapr_error"))
 
-  static_enum_err <- tryCatch(sc$Submit(Mode = "BOGUS"), error = function(e) e)
+  static_enum_err <- tryCatch(sc$Submit(Mode = "{BOGUS}"), error = function(e) e)
   expect_s3_class(static_enum_err, c("soap_type_error", "soapr_error"))
+  expect_match(conditionMessage(static_enum_err), "\\{BOGUS\\}")
   expect_match(conditionMessage(static_enum_err), "FAST, SAFE")
 
   resp_mode$kind <- "non_xml"

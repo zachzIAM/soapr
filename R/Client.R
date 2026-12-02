@@ -281,7 +281,11 @@ Client <- R6::R6Class(
       action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
       body_xml <- as.character(envelope)
       if (self$verbose) {
-        endpoint_url <- self$port_def$location
+        endpoint_url <- if (soap_is_nonempty_scalar(self$port_def$location)) {
+          self$port_def$location
+        } else {
+          "(none)"
+        }
         act_str <- if (nzchar(action)) action else "(none)"
         req_xml_str <- body_xml
         cli::cli_inform(c(
@@ -296,7 +300,8 @@ Client <- R6::R6Class(
         action = action,
         soap_version = soap_version,
         body_xml = body_xml,
-        config = self$config
+        config = self$config,
+        call = parent.frame()
       )
       req_headers <- unclass(req$headers)
       attr(req_headers, "redact") <- NULL
@@ -322,7 +327,11 @@ Client <- R6::R6Class(
       self$handle_fault(response)
 
       # Parse Response
-      content <- if (!is.null(parsed_xml)) parsed_xml else self$serializer$deserialize_response(response)
+      content <- if (!is.null(parsed_xml)) {
+        parsed_xml
+      } else {
+        self$serializer$deserialize_response(response, call = parent.frame())
+      }
       if (self$verbose && inherits(content, "xml_node")) {
         resp_xml_str <- as.character(content)
         status_code <- httr2::resp_status(response)

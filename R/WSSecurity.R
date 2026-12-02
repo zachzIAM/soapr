@@ -81,7 +81,7 @@ WSSecurity <- R6::R6Class(
       )
 
       created_info <- if (is_digest || include_created || include_timestamp) {
-        private$resolve_timestamp_value(created, call = sys.frame())
+        private$resolve_timestamp_value(created, call = environment())
       } else {
         NULL
       }
@@ -94,14 +94,14 @@ WSSecurity <- R6::R6Class(
 
       if (include_timestamp) {
         ts_node <- xml2::xml_add_child(security, "wsu:Timestamp")
-        private$populate_timestamp_node(ts_node, ttl = ttl, created_info = created_info, call = sys.frame())
+        private$populate_timestamp_node(ts_node, ttl = ttl, created_info = created_info, call = environment())
       }
 
       token <- xml2::xml_add_child(security, "wsse:UsernameToken")
       xml2::xml_add_child(token, "wsse:Username", username)
 
       raw_nonce <- if (is_digest || include_nonce) {
-        private$resolve_nonce_bytes(nonce, call = sys.frame())
+        private$resolve_nonce_bytes(nonce, call = environment())
       } else {
         NULL
       }
@@ -160,12 +160,12 @@ WSSecurity <- R6::R6Class(
           "xmlns:wsu" = wsu_ns
         )
         ts_node <- xml2::xml_add_child(security, "wsu:Timestamp")
-        private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = sys.frame())
+        private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = environment())
         return(security)
       }
 
       ts_node <- xml2::xml_new_root("wsu:Timestamp", "xmlns:wsu" = wsu_ns)
-      private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = sys.frame())
+      private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = environment())
       ts_node
     }
   ),

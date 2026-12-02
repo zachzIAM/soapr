@@ -195,7 +195,8 @@ Client <- R6::R6Class(
         action = action_val,
         soap_version = soap_version,
         body_xml = body_xml,
-        config = self$config
+        config = self$config,
+        call = parent.frame()
       )
       req_headers <- unclass(req$headers)
       attr(req_headers, "redact") <- NULL
@@ -218,7 +219,7 @@ Client <- R6::R6Class(
       )
 
       handle_fault(response)
-      content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response)
+      content <- if (!is.null(parsed_xml)) parsed_xml else deserialize_response(response, call = parent.frame())
       out_elem <- soap_first_nonempty(op_meta$output_element_qname, op_meta$output_element)
       extract_response_object(content, schema, self$types, output_element = out_elem)
     }

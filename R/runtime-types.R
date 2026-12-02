@@ -356,10 +356,10 @@ soap_validate_enum <- function(val, choices, arg_name, call = parent.frame()) {
     bad_str <- paste(bad_vals, collapse = ", ")
     allowed_str <- paste(choices, collapse = ", ")
     soap_abort_type(
-      c(
+      soap_escape_cli_braces(c(
         sprintf("Invalid value '%s' for argument '%s'.", bad_str, arg_name),
-        "i" = paste0("Allowed values: ", soap_escape_cli_braces(allowed_str))
-      ),
+        "i" = paste0("Allowed values: ", allowed_str)
+      )),
       call = call
     )
   }
