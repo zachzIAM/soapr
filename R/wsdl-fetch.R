@@ -1,4 +1,4 @@
-wsdl_normalize_cache_dir <- function(cache_dir) {
+wsdl_normalize_cache_dir <- function(cache_dir, call = parent.frame()) {
   if (is.null(cache_dir)) {
     return(NULL)
   }
@@ -16,7 +16,10 @@ wsdl_normalize_cache_dir <- function(cache_dir) {
   ) {
     return(trimws(cache_dir))
   }
-  stop("cache_dir must be NULL, FALSE, TRUE, or a non-empty file path string", call. = FALSE)
+  soap_abort(
+    "{.arg cache_dir} must be {.code NULL}, {.code FALSE}, {.code TRUE}, or a non-empty file path string.",
+    call = call
+  )
 }
 
 wsdl_normalize_schema_key <- function(uri) {
@@ -100,7 +103,7 @@ wsdl_read_cached_doc <- function(cache_file, cache_ttl = Inf, force_refresh = FA
   )
 }
 
-wsdl_write_cached_bytes <- function(cache_file, raw_bytes) {
+wsdl_write_cached_bytes <- function(cache_file, raw_bytes, call = parent.frame()) {
   if (is.null(cache_file) || is.null(raw_bytes) || length(raw_bytes) == 0L) {
     return(invisible(NULL))
   }
@@ -108,7 +111,7 @@ wsdl_write_cached_bytes <- function(cache_file, raw_bytes) {
   if (!dir.exists(cache_parent)) {
     created <- dir.create(cache_parent, recursive = TRUE, showWarnings = FALSE)
     if (!created && !dir.exists(cache_parent)) {
-      stop(sprintf("Failed to create cache directory: %s", cache_parent), call. = FALSE)
+      soap_abort_wsdl("Failed to create cache directory {.path {cache_parent}}.", call = call)
     }
   }
   tmp <- tempfile("soapr_cache_", tmpdir = cache_parent, fileext = ".tmp")
@@ -120,17 +123,28 @@ wsdl_write_cached_bytes <- function(cache_file, raw_bytes) {
   invisible(NULL)
 }
 
-wsdl_parse_xml_payload <- function(res) {
+wsdl_parse_xml_payload <- function(res, call = parent.frame()) {
   if (inherits(res, "httr2_response")) {
-    httr2::resp_check_status(res)
+    tryCatch(
+      httr2::resp_check_status(res),
+      error = function(e) {
+        soap_abort_wsdl("HTTP error while fetching XML.", parent = e, call = call)
+      }
+    )
     if (!httr2::resp_has_body(res)) {
-      stop("Empty HTTP response body while fetching XML", call. = FALSE)
+      soap_abort_wsdl("Empty HTTP response body while fetching XML.", call = call)
     }
     raw_body <- httr2::resp_body_raw(res)
     if (length(raw_body) == 0L || all(raw_body %in% charToRaw(" \t\r\n"))) {
-      stop("Empty HTTP response body while fetching XML", call. = FALSE)
+      soap_abort_wsdl("Empty HTTP response body while fetching XML.", call = call)
     }
-    return(list(doc = xml2::read_xml(raw_body), raw = raw_body))
+    doc <- tryCatch(
+      xml2::read_xml(raw_body),
+      error = function(e) {
+        soap_abort_wsdl("Failed to parse HTTP response body as XML.", parent = e, call = call)
+      }
+    )
+    return(list(doc = doc, raw = raw_body))
   }
   if (inherits(res, "xml_document")) {
     raw_body <- charToRaw(enc2utf8(as.character(res)))
@@ -139,11 +153,17 @@ wsdl_parse_xml_payload <- function(res) {
   if (is.character(res) && length(res) > 0L) {
     txt <- paste(res, collapse = "\n")
     if (!nzchar(trimws(txt))) {
-      stop("Empty XML string returned while fetching XML", call. = FALSE)
+      soap_abort_wsdl("Empty XML string returned while fetching XML.", call = call)
     }
-    return(list(doc = xml2::read_xml(txt), raw = charToRaw(enc2utf8(txt))))
+    doc <- tryCatch(
+      xml2::read_xml(txt),
+      error = function(e) {
+        soap_abort_wsdl("Failed to parse XML string.", parent = e, call = call)
+      }
+    )
+    return(list(doc = doc, raw = charToRaw(enc2utf8(txt))))
   }
-  stop("Unexpected response returned when fetching XML", call. = FALSE)
+  soap_abort_wsdl("Unexpected response returned when fetching XML.", call = call)
 }
 
 wsdl_fetch_remote_doc <- function(
@@ -154,25 +174,33 @@ wsdl_fetch_remote_doc <- function(
   cache_ttl = Inf,
   force_refresh = FALSE,
   default_timeout = 10,
-  check_cache = TRUE
+  check_cache = TRUE,
+  verbose = FALSE,
+  call = parent.frame()
 ) {
   uri <- trimws(as.character(uri))
   cache_file <- wsdl_get_cache_file(uri, cache_dir)
   if (check_cache) {
     cached_doc <- wsdl_read_cached_doc(cache_file, cache_ttl = cache_ttl, force_refresh = force_refresh)
     if (!is.null(cached_doc)) {
+      if (isTRUE(verbose) && !is.null(cache_file)) {
+        cli::cli_inform("WSDL cache hit for {.url {uri}}.")
+      }
       return(cached_doc)
     }
   }
 
   req <- httr2::request(uri)
   req <- httr2::req_timeout(req, default_timeout)
-  req <- soap_apply_config(req, config)
+  req <- soap_apply_config(req, config, call = call)
 
   fetcher_fn <- if (is.null(fetcher)) httr2::req_perform else fetcher
   res <- fetcher_fn(req)
-  parsed <- wsdl_parse_xml_payload(res)
-  wsdl_write_cached_bytes(cache_file, parsed$raw)
+  parsed <- wsdl_parse_xml_payload(res, call = call)
+  wsdl_write_cached_bytes(cache_file, parsed$raw, call = call)
+  if (isTRUE(verbose) && !is.null(cache_file)) {
+    cli::cli_inform("Fetched fresh WSDL/schema from {.url {uri}}.")
+  }
   parsed$doc
 }
 
@@ -183,21 +211,29 @@ wsdl_fetch_wsdl_doc <- function(
   fetcher = NULL,
   cache_dir = NULL,
   cache_ttl = Inf,
-  force_refresh = FALSE
+  force_refresh = FALSE,
+  verbose = FALSE,
+  call = parent.frame()
 ) {
   if (wsdl_is_remote_url(path_or_url)) {
     uri <- trimws(as.character(path_or_url))
     cache_file <- wsdl_get_cache_file(uri, cache_dir)
     cached_doc <- wsdl_read_cached_doc(cache_file, cache_ttl = cache_ttl, force_refresh = force_refresh)
     if (!is.null(cached_doc)) {
+      if (isTRUE(verbose) && !is.null(cache_file)) {
+        cli::cli_inform("WSDL cache hit for {.url {uri}}.")
+      }
       return(cached_doc)
     }
 
     if (!is.null(schema_loader) && is.null(fetcher)) {
       res <- schema_loader(uri)
       if (!is.null(res)) {
-        parsed <- wsdl_parse_xml_payload(res)
-        wsdl_write_cached_bytes(cache_file, parsed$raw)
+        parsed <- wsdl_parse_xml_payload(res, call = call)
+        wsdl_write_cached_bytes(cache_file, parsed$raw, call = call)
+        if (isTRUE(verbose) && !is.null(cache_file)) {
+          cli::cli_inform("Fetched fresh WSDL/schema from {.url {uri}}.")
+        }
         return(parsed$doc)
       }
     }
@@ -209,11 +245,18 @@ wsdl_fetch_wsdl_doc <- function(
       cache_ttl = cache_ttl,
       force_refresh = force_refresh,
       default_timeout = 30,
-      check_cache = FALSE
+      check_cache = FALSE,
+      verbose = verbose,
+      call = call
     ))
   }
 
-  xml2::read_xml(path_or_url)
+  tryCatch(
+    xml2::read_xml(path_or_url),
+    error = function(e) {
+      soap_abort_wsdl("Failed to read WSDL from {.path {path_or_url}}.", parent = e, call = call)
+    }
+  )
 }
 
 wsdl_fetch_schema_doc <- function(
@@ -223,7 +266,8 @@ wsdl_fetch_schema_doc <- function(
   fetcher = NULL,
   cache_dir = NULL,
   cache_ttl = Inf,
-  force_refresh = FALSE
+  force_refresh = FALSE,
+  verbose = FALSE
 ) {
   tryCatch(
     {
@@ -232,6 +276,9 @@ wsdl_fetch_schema_doc <- function(
         cache_file <- wsdl_get_cache_file(uri, cache_dir)
         cached_doc <- wsdl_read_cached_doc(cache_file, cache_ttl = cache_ttl, force_refresh = force_refresh)
         if (!is.null(cached_doc)) {
+          if (isTRUE(verbose) && !is.null(cache_file)) {
+            cli::cli_inform("Schema cache hit for {.url {uri}}.")
+          }
           return(cached_doc)
         }
 
@@ -242,6 +289,9 @@ wsdl_fetch_schema_doc <- function(
           }
           parsed <- wsdl_parse_xml_payload(res)
           wsdl_write_cached_bytes(cache_file, parsed$raw)
+          if (isTRUE(verbose) && !is.null(cache_file)) {
+            cli::cli_inform("Fetched fresh WSDL/schema from {.url {uri}}.")
+          }
           return(parsed$doc)
         }
 
@@ -253,7 +303,8 @@ wsdl_fetch_schema_doc <- function(
           cache_ttl = cache_ttl,
           force_refresh = force_refresh,
           default_timeout = 5,
-          check_cache = FALSE
+          check_cache = FALSE,
+          verbose = verbose
         ))
       }
 

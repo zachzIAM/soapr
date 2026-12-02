@@ -82,31 +82,15 @@ gen_process_operation_args <- function(op_name, op_def, types) {
       arg_str <- if (default_val != "") paste0(r_elem, " = ", default_val) else r_elem
 
       if (is_enum) {
-        is_nillable <- isTRUE(elem_def$nillable)
-        if (is_optional || is_nillable) {
-          validations <<- c(
-            validations,
-            sprintf(
-              paste0(
-                "if (!is.null(%s) && !soap_is_nil(%s) && ",
-                "!(is.atomic(%s) && length(%s) == 1L && is.na(%s))) %s <- match.arg(%s, %s)"
-              ),
-              r_elem,
-              r_elem,
-              r_elem,
-              r_elem,
-              r_elem,
-              r_elem,
-              r_elem,
-              choices_vec
-            )
+        validations <<- c(
+          validations,
+          sprintf(
+            'soap_validate_enum(%s, %s, "%s")',
+            r_elem,
+            choices_vec,
+            gen_escape_r_string(elem_name)
           )
-        } else {
-          validations <<- c(
-            validations,
-            sprintf("%s <- match.arg(%s, %s)", r_elem, r_elem, choices_vec)
-          )
-        }
+        )
       } else if (is_complex) {
         validations <<- c(
           validations,

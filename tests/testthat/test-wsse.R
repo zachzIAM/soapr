@@ -270,7 +270,7 @@ test_that("WSSecurity validates invalid inputs", {
   expect_error(wsse$username_token("user", "pw", password_type = "Invalid"), "should be one of")
   expect_error(
     wsse$username_token("user", "pw", password_type = "PasswordDigest", include_nonce = FALSE),
-    "PasswordDigest requires"
+    "PasswordDigest.*requires"
   )
   expect_error(
     wsse$username_token("user", "pw", password_type = "PasswordDigest", nonce = raw(0)),
@@ -282,10 +282,10 @@ test_that("WSSecurity validates invalid inputs", {
   )
   expect_error(wsse$timestamp(ttl = -1), "ttl")
   expect_error(wsse$timestamp(ttl = NA_real_), "ttl")
-  expect_error(wsse$timestamp(created = "not-a-timestamp"), "unparseable created string")
+  expect_error(wsse$timestamp(created = "not-a-timestamp"), "unparseable `created` string")
   expect_error(
     wsse$username_token("user", "pw", created = "not-a-timestamp", include_timestamp = TRUE),
-    "unparseable created string"
+    "unparseable `created` string"
   )
   expect_error(wsse$timestamp(wrap_security = NA), "wrap_security")
 })

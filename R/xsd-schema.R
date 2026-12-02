@@ -54,7 +54,8 @@ xsd_collect_schemas <- function(
   fetcher = NULL,
   cache_dir = NULL,
   cache_ttl = Inf,
-  force_refresh = FALSE
+  force_refresh = FALSE,
+  verbose = FALSE
 ) {
   state <- new.env(parent = emptyenv())
   state$schemas <- list()
@@ -65,7 +66,8 @@ xsd_collect_schemas <- function(
     fetcher = fetcher,
     cache_dir = cache_dir,
     cache_ttl = cache_ttl,
-    force_refresh = force_refresh
+    force_refresh = force_refresh,
+    verbose = verbose
   )
 
   if (!is.null(source) && nzchar(trimws(as.character(source)))) {
@@ -156,7 +158,8 @@ xsd_load_external_schema <- function(uri, kind, inherited_tns, state) {
     fetcher = opts$fetcher,
     cache_dir = opts$cache_dir,
     cache_ttl = opts$cache_ttl,
-    force_refresh = opts$force_refresh
+    force_refresh = opts$force_refresh,
+    verbose = isTRUE(opts$verbose)
   )
   if (is.null(ext_doc)) {
     return(invisible(NULL))

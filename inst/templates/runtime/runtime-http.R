@@ -33,18 +33,21 @@ soap_get_header_ci <- function(headers, target_name) {
   headers[[idx[1]]]
 }
 
-soap_apply_config <- function(req, config = NULL) {
+soap_apply_config <- function(req, config = NULL, call = parent.frame()) {
   if (is.null(config)) {
     return(req)
   }
   if (!is.function(config) && !is.list(config)) {
-    stop("config must be NULL, a function, or a list", call. = FALSE)
+    soap_abort("{.arg config} must be {.code NULL}, a function, or a list.", call = call)
   }
 
   if (is.function(config)) {
     req <- config(req)
     if (!inherits(req, "httr2_request")) {
-      stop("config modifier function must return an httr2_request object", call. = FALSE)
+      soap_abort(
+        "{.arg config} modifier function must return an {.cls httr2_request} object, not {.cls {class(req)[[1]]}}.",
+        call = call
+      )
     }
     return(req)
   }
@@ -75,7 +78,8 @@ soap_build_request <- function(
   action = "",
   soap_version = "1.1",
   body_xml = "",
-  config = NULL
+  config = NULL,
+  call = parent.frame()
 ) {
   action_val <- if (is.null(action) || length(action) != 1L || is.na(action)) "" else action
   ct <- soap_content_type(action = action_val, soap_version = soap_version)
@@ -90,10 +94,10 @@ soap_build_request <- function(
   req <- httr2::req_body_raw(req, body_xml, type = ct)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
 
-  soap_apply_config(req, config)
+  soap_apply_config(req, config, call = call)
 }
 
-soap_deserialize_response <- function(response) {
+soap_deserialize_response <- function(response, call = parent.frame()) {
   content_type <- httr2::resp_header(response, "Content-Type")
   if (
     !is.null(content_type) &&
@@ -102,7 +106,10 @@ soap_deserialize_response <- function(response) {
       nzchar(trimws(content_type[[1]])) &&
       !grepl("xml", content_type[[1]], ignore.case = TRUE)
   ) {
-    stop("Response is not XML")
+    soap_abort_response(
+      "Response is not XML (got Content-Type {.val {content_type[[1]]}}).",
+      call = call
+    )
   }
 
   if (!httr2::resp_has_body(response)) {
@@ -114,5 +121,14 @@ soap_deserialize_response <- function(response) {
     return(NULL)
   }
 
-  xml2::read_xml(body_text[[1]])
+  tryCatch(
+    xml2::read_xml(body_text[[1]]),
+    error = function(e) {
+      soap_abort_response(
+        "Failed to parse HTTP response body as XML.",
+        parent = e,
+        call = call
+      )
+    }
+  )
 }

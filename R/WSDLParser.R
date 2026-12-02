@@ -68,6 +68,8 @@ WSDLParser <- R6::R6Class(
     cache_ttl = Inf,
     #' @field force_refresh Logical, whether to bypass existing disk cache entries on this parse.
     force_refresh = FALSE,
+    #' @field verbose Logical, whether to emit diagnostic messages during WSDL loading.
+    verbose = FALSE,
     #' @field element_form_default The elementFormDefault value (qualified/unqualified).
     element_form_default = "unqualified",
     #' @field attribute_form_default The attributeFormDefault value (qualified/unqualified).
@@ -89,28 +91,34 @@ WSDLParser <- R6::R6Class(
     #'   numeric or \code{Inf}; default: \code{Inf}).
     #' @param force_refresh Logical; if \code{TRUE}, bypass existing disk cache entries during this
     #'   parse and overwrite them with freshly fetched XML (default: \code{FALSE}).
+    #' @param verbose Logical; if \code{TRUE} and disk caching is active, log cache hits and fetches
+    #'   via \code{cli::cli_inform()} (default: \code{FALSE}).
     initialize = function(path_or_url,
                           schema_loader = NULL,
                           config = NULL,
                           fetcher = NULL,
                           cache_dir = NULL,
                           cache_ttl = Inf,
-                          force_refresh = FALSE) {
+                          force_refresh = FALSE,
+                          verbose = FALSE) {
       if (!is.null(schema_loader) && !is.function(schema_loader)) {
-        stop("schema_loader must be NULL or a function", call. = FALSE)
+        soap_abort("{.arg schema_loader} must be {.code NULL} or a function.")
       }
       if (!is.null(config) && !is.function(config) && !is.list(config)) {
-        stop("config must be NULL, a function, or a list", call. = FALSE)
+        soap_abort("{.arg config} must be {.code NULL}, a function, or a list.")
       }
       if (!is.null(fetcher) && !is.function(fetcher)) {
-        stop("fetcher must be NULL or a function", call. = FALSE)
+        soap_abort("{.arg fetcher} must be {.code NULL} or a function.")
       }
       cache_dir <- wsdl_normalize_cache_dir(cache_dir)
       if (!is.numeric(cache_ttl) || length(cache_ttl) != 1L || is.na(cache_ttl) || cache_ttl <= 0) {
-        stop("cache_ttl must be a single positive number or Inf", call. = FALSE)
+        soap_abort("{.arg cache_ttl} must be a single positive number or {.code Inf}.")
       }
       if (!is.logical(force_refresh) || length(force_refresh) != 1L || is.na(force_refresh)) {
-        stop("force_refresh must be TRUE or FALSE", call. = FALSE)
+        soap_abort("{.arg force_refresh} must be {.code TRUE} or {.code FALSE}.")
+      }
+      if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
+        soap_abort("{.arg verbose} must be {.code TRUE} or {.code FALSE}.")
       }
 
       if (wsdl_is_remote_url(path_or_url)) {
@@ -124,6 +132,7 @@ WSDLParser <- R6::R6Class(
       self$cache_dir <- cache_dir
       self$cache_ttl <- cache_ttl
       self$force_refresh <- force_refresh
+      self$verbose <- verbose
       self$doc <- wsdl_fetch_wsdl_doc(
         path_or_url,
         schema_loader = schema_loader,
@@ -131,7 +140,8 @@ WSDLParser <- R6::R6Class(
         fetcher = fetcher,
         cache_dir = cache_dir,
         cache_ttl = cache_ttl,
-        force_refresh = force_refresh
+        force_refresh = force_refresh,
+        verbose = verbose
       )
       self$ns <- self$extend_namespace(xml2::xml_ns(self$doc))
       self$get_target_namespace()
@@ -144,7 +154,8 @@ WSDLParser <- R6::R6Class(
         fetcher = self$fetcher,
         cache_dir = self$cache_dir,
         cache_ttl = self$cache_ttl,
-        force_refresh = self$force_refresh
+        force_refresh = self$force_refresh,
+        verbose = self$verbose
       )
       self$parse_schema_defaults()
     },
@@ -163,7 +174,7 @@ WSDLParser <- R6::R6Class(
     get_target_namespace = function() {
       tns <- xml2::xml_attr(self$doc, "targetNamespace")
       if (is.na(tns)) {
-        stop("targetNamespace attribute missing from WSDL definitions")
+        soap_abort_wsdl("{.code targetNamespace} attribute missing from WSDL definitions.")
       }
       tns
     },
@@ -291,7 +302,7 @@ WSDLParser <- R6::R6Class(
       xpath <- sprintf("//wsdl:binding[@name='%s']", binding_name)
       binding <- xml2::xml_find_first(self$doc, xpath, self$ns)
       if (is_xml_missing(binding)) {
-        stop(sprintf("Binding '%s' not found in WSDL", binding_name))
+        soap_abort_wsdl("Binding {.val {binding_name}} not found in WSDL.")
       }
 
       port_type_name <- self$strip_ns(xml2::xml_attr(binding, "type"))
@@ -315,7 +326,7 @@ WSDLParser <- R6::R6Class(
       pt_xpath <- sprintf("//wsdl:portType[@name='%s']", port_type_name)
       port_type <- xml2::xml_find_first(self$doc, pt_xpath, self$ns)
       if (is_xml_missing(port_type)) {
-        stop(sprintf("PortType '%s' not found in WSDL", port_type_name))
+        soap_abort_wsdl("PortType {.val {port_type_name}} not found in WSDL.")
       }
 
       pt_ops <- xml2::xml_find_all(port_type, "./wsdl:operation", self$ns)
@@ -334,7 +345,7 @@ WSDLParser <- R6::R6Class(
           msg_xpath <- sprintf("//wsdl:message[@name='%s']", msg_name)
           msg_node <- xml2::xml_find_first(self$doc, msg_xpath, self$ns)
           if (is_xml_missing(msg_node)) {
-            stop(sprintf("Message '%s' not found in WSDL", msg_name))
+            soap_abort_wsdl("Message {.val {msg_name}} not found in WSDL.")
           }
           part <- xml2::xml_find_first(msg_node, "./wsdl:part[@name='parameters']", self$ns)
           if (is_xml_missing(part)) {
@@ -367,7 +378,7 @@ WSDLParser <- R6::R6Class(
       })
 
       if (length(ops) == 0) {
-        stop(sprintf("No operations found for PortType '%s'", port_type_name))
+        soap_abort_wsdl("No operations found for PortType {.val {port_type_name}}.")
       }
 
       purrr::set_names(ops, purrr::map_chr(ops, "name"))

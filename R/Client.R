@@ -215,26 +215,24 @@ Client <- R6::R6Class(
         arg_names <- names(args)
         if (is.null(arg_names) || any(!nzchar(arg_names))) {
           valid_str <- if (length(valid_args) > 0L) paste(valid_args, collapse = ", ") else "(none)"
-          stop(
-            sprintf(
-              "All arguments to '%s' must be named. Valid arguments: %s",
-              op$name,
-              valid_str
-            ),
-            call. = FALSE
+          soap_abort_type(
+            soap_escape_cli_braces(c(
+              sprintf("All arguments to '%s' must be named.", op$name),
+              "i" = paste0("Valid arguments: ", valid_str)
+            )),
+            call = parent.frame()
           )
         }
         unknown_args <- setdiff(arg_names, valid_args)
         if (length(unknown_args) > 0L) {
           valid_str <- if (length(valid_args) > 0L) paste(valid_args, collapse = ", ") else "(none)"
-          stop(
-            sprintf(
-              "Unknown argument(s) %s for operation '%s'. Valid arguments: %s",
-              paste(sprintf("'%s'", unknown_args), collapse = ", "),
-              op$name,
-              valid_str
-            ),
-            call. = FALSE
+          unknown_str <- paste(sprintf("'%s'", unknown_args), collapse = ", ")
+          soap_abort_type(
+            soap_escape_cli_braces(c(
+              sprintf("Unknown argument(s) %s for operation '%s'.", unknown_str, op$name),
+              "i" = paste0("Valid arguments: ", valid_str)
+            )),
+            call = parent.frame()
           )
         }
       }
@@ -273,39 +271,26 @@ Client <- R6::R6Class(
             enum_type_def$kind == "simple" &&
             !is.null(enum_type_def$values)
         ) {
-          val <- args[[arg_name]]
-          if (
-            !is.null(val) &&
-              length(val) > 0L &&
-              !soap_is_nil(val) &&
-              !(is.atomic(val) && length(val) == 1L && is.na(val))
-          ) {
-            val_chr <- as.character(unlist(val, use.names = FALSE))
-            bad_vals <- val_chr[!is.na(val_chr) & !val_chr %in% enum_type_def$values]
-            if (length(bad_vals) > 0L) {
-              stop(
-                sprintf(
-                  "Invalid value '%s' for argument '%s'. Allowed values: %s",
-                  paste(bad_vals, collapse = ", "),
-                  arg_name,
-                  paste(enum_type_def$values, collapse = ", ")
-                ),
-                call. = FALSE
-              )
-            }
-          }
+          soap_validate_enum(args[[arg_name]], enum_type_def$values, arg_name, call = parent.frame())
         }
 
         self$serializer$serialize(op_node, arg_name, args[[arg_name]], elem_def = arg_elem_def)
       }
 
       # Make Request
-      if (self$verbose) {
-        message("Request XML:\n", as.character(envelope))
-      }
-
       action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
       body_xml <- as.character(envelope)
+      if (self$verbose) {
+        endpoint_url <- self$port_def$location
+        act_str <- if (nzchar(action)) action else "(none)"
+        req_xml_str <- body_xml
+        cli::cli_inform(c(
+          "i" = "SOAP {soap_version} request to {.url {endpoint_url}} (action: {.val {act_str}})",
+          "Request XML:",
+          "{req_xml_str}"
+        ))
+      }
+
       req <- soap_build_request(
         url = self$port_def$location,
         action = action,
@@ -339,7 +324,13 @@ Client <- R6::R6Class(
       # Parse Response
       content <- if (!is.null(parsed_xml)) parsed_xml else self$serializer$deserialize_response(response)
       if (self$verbose && inherits(content, "xml_node")) {
-        message("Response XML:\n", as.character(content))
+        resp_xml_str <- as.character(content)
+        status_code <- httr2::resp_status(response)
+        cli::cli_inform(c(
+          "i" = "SOAP {soap_version} response ({status_code})",
+          "Response XML:",
+          "{resp_xml_str}"
+        ))
       }
 
       soap_extract_response_object(

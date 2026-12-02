@@ -359,15 +359,18 @@ test_that("soap_generate() accepts WSDLParser instances and validates optional a
 
   expect_error(
     soap_generate(parser, work_dir, "BadParserOpt", cache_dir = TRUE),
-    "Cannot pass WSDLParser option"
+    "Cannot pass .*WSDLParser.* option",
+    class = "soapr_error"
   )
   expect_error(
     soap_generate(wsdl_path, work_dir, "BadArg", bogus_arg = 1),
-    "Unknown argument"
+    "Unknown argument",
+    class = "soapr_error"
   )
   expect_error(
     soap_generate(wsdl_path, work_dir, "UnnamedArg", "unnamed"),
-    "must be named"
+    "must be named",
+    class = "soapr_error"
   )
 })
 

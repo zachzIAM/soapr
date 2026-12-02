@@ -43,14 +43,14 @@ WSSecurity <- R6::R6Class(
       ttl = 300
     ) {
       if (!is.character(username) || length(username) != 1L || is.na(username) || !nzchar(username)) {
-        stop("username must be a single non-empty character string", call. = FALSE)
+        soap_abort("{.arg username} must be a single non-empty character string.")
       }
       if (!is.character(password) || length(password) != 1L || is.na(password)) {
-        stop("password must be a single non-NA character string", call. = FALSE)
+        soap_abort("{.arg password} must be a single non-NA character string.")
       }
       password_type <- match.arg(password_type)
       if (!is.logical(include_timestamp) || length(include_timestamp) != 1L || is.na(include_timestamp)) {
-        stop("include_timestamp must be TRUE or FALSE", call. = FALSE)
+        soap_abort("{.arg include_timestamp} must be {.code TRUE} or {.code FALSE}.")
       }
 
       is_digest <- identical(password_type, "PasswordDigest")
@@ -61,13 +61,15 @@ WSSecurity <- R6::R6Class(
         include_created <- is_digest
       }
       if (!is.logical(include_nonce) || length(include_nonce) != 1L || is.na(include_nonce)) {
-        stop("include_nonce must be TRUE or FALSE", call. = FALSE)
+        soap_abort("{.arg include_nonce} must be {.code TRUE} or {.code FALSE}.")
       }
       if (!is.logical(include_created) || length(include_created) != 1L || is.na(include_created)) {
-        stop("include_created must be TRUE or FALSE", call. = FALSE)
+        soap_abort("{.arg include_created} must be {.code TRUE} or {.code FALSE}.")
       }
       if (is_digest && (!include_nonce || !include_created)) {
-        stop("PasswordDigest requires both include_nonce = TRUE and include_created = TRUE", call. = FALSE)
+        soap_abort(
+          "{.val PasswordDigest} requires both {.code include_nonce = TRUE} and {.code include_created = TRUE}."
+        )
       }
 
       wsse_ns <- "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
@@ -79,7 +81,7 @@ WSSecurity <- R6::R6Class(
       )
 
       created_info <- if (is_digest || include_created || include_timestamp) {
-        private$resolve_timestamp_value(created)
+        private$resolve_timestamp_value(created, call = sys.frame())
       } else {
         NULL
       }
@@ -92,14 +94,14 @@ WSSecurity <- R6::R6Class(
 
       if (include_timestamp) {
         ts_node <- xml2::xml_add_child(security, "wsu:Timestamp")
-        private$populate_timestamp_node(ts_node, ttl = ttl, created_info = created_info)
+        private$populate_timestamp_node(ts_node, ttl = ttl, created_info = created_info, call = sys.frame())
       }
 
       token <- xml2::xml_add_child(security, "wsse:UsernameToken")
       xml2::xml_add_child(token, "wsse:Username", username)
 
       raw_nonce <- if (is_digest || include_nonce) {
-        private$resolve_nonce_bytes(nonce)
+        private$resolve_nonce_bytes(nonce, call = sys.frame())
       } else {
         NULL
       }
@@ -145,7 +147,7 @@ WSSecurity <- R6::R6Class(
     #'   \code{<wsse:Security>} when \code{wrap_security = TRUE}).
     timestamp = function(ttl = 300, created = NULL, expires = NULL, wrap_security = FALSE) {
       if (!is.logical(wrap_security) || length(wrap_security) != 1L || is.na(wrap_security)) {
-        stop("wrap_security must be TRUE or FALSE", call. = FALSE)
+        soap_abort("{.arg wrap_security} must be {.code TRUE} or {.code FALSE}.")
       }
 
       wsse_ns <- "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
@@ -158,41 +160,44 @@ WSSecurity <- R6::R6Class(
           "xmlns:wsu" = wsu_ns
         )
         ts_node <- xml2::xml_add_child(security, "wsu:Timestamp")
-        private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires)
+        private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = sys.frame())
         return(security)
       }
 
       ts_node <- xml2::xml_new_root("wsu:Timestamp", "xmlns:wsu" = wsu_ns)
-      private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires)
+      private$populate_timestamp_node(ts_node, ttl = ttl, created = created, expires = expires, call = sys.frame())
       ts_node
     }
   ),
   active = list(),
   private = list(
-    resolve_nonce_bytes = function(nonce = NULL) {
+    resolve_nonce_bytes = function(nonce = NULL, call = parent.frame()) {
       if (is.null(nonce)) {
         return(openssl::rand_bytes(16L))
       }
       if (is.raw(nonce)) {
         if (length(nonce) == 0L) {
-          stop("nonce raw vector must not be empty", call. = FALSE)
+          soap_abort("{.arg nonce} raw vector must not be empty.", call = call)
         }
         return(nonce)
       }
       if (is.character(nonce) && length(nonce) == 1L && !is.na(nonce) && nzchar(nonce)) {
         return(charToRaw(enc2utf8(nonce)))
       }
-      stop("nonce must be NULL, a non-empty raw vector, or a single non-empty string", call. = FALSE)
+      soap_abort(
+        "{.arg nonce} must be {.code NULL}, a non-empty {.cls raw} vector, or a single non-empty string.",
+        call = call
+      )
     },
 
-    resolve_timestamp_value = function(ts = NULL) {
+    resolve_timestamp_value = function(ts = NULL, call = parent.frame()) {
       if (is.null(ts)) {
         now <- Sys.time()
         return(list(time = now, text = format(now, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")))
       }
       if (inherits(ts, "POSIXt")) {
         if (length(ts) != 1L || is.na(ts)) {
-          stop("Timestamp POSIXt value must be length 1 and non-NA", call. = FALSE)
+          soap_abort("Timestamp {.cls POSIXt} value must be length 1 and non-NA.", call = call)
         }
         utc_time <- as.POSIXct(ts, tz = "UTC")
         return(list(time = utc_time, text = format(utc_time, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")))
@@ -202,23 +207,35 @@ WSSecurity <- R6::R6Class(
         parsed <- soap_parse_xsd_datetime(text)
         return(list(time = parsed, text = text))
       }
-      stop("Timestamp must be NULL, a POSIXt object, or a non-empty character string", call. = FALSE)
+      soap_abort(
+        "Timestamp must be {.code NULL}, a {.cls POSIXt} object, or a non-empty character string.",
+        call = call
+      )
     },
 
-    resolve_timestamp_pair = function(ttl = 300, created = NULL, expires = NULL, created_info = NULL) {
+    resolve_timestamp_pair = function(
+      ttl = 300,
+      created = NULL,
+      expires = NULL,
+      created_info = NULL,
+      call = parent.frame()
+    ) {
       if (is.null(created_info)) {
-        created_info <- private$resolve_timestamp_value(created)
+        created_info <- private$resolve_timestamp_value(created, call = call)
       }
       if (!is.null(expires)) {
-        expires_text <- private$resolve_timestamp_value(expires)$text
+        expires_text <- private$resolve_timestamp_value(expires, call = call)$text
         return(list(created = created_info$text, expires = expires_text))
       }
 
       if (!is.numeric(ttl) || length(ttl) != 1L || is.na(ttl) || !is.finite(ttl) || ttl < 0) {
-        stop("ttl must be a single non-negative finite number", call. = FALSE)
+        soap_abort("{.arg ttl} must be a single non-negative finite number.", call = call)
       }
       if (is.null(created_info$time) || is.na(created_info$time)) {
-        stop("Cannot compute Expires from unparseable created string without explicit expires", call. = FALSE)
+        soap_abort(
+          "Cannot compute {.field Expires} from unparseable {.arg created} string without explicit {.arg expires}.",
+          call = call
+        )
       }
       expires_time <- created_info$time + ttl
       list(
@@ -232,13 +249,15 @@ WSSecurity <- R6::R6Class(
       ttl = 300,
       created = NULL,
       expires = NULL,
-      created_info = NULL
+      created_info = NULL,
+      call = parent.frame()
     ) {
       pair <- private$resolve_timestamp_pair(
         ttl = ttl,
         created = created,
         expires = expires,
-        created_info = created_info
+        created_info = created_info,
+        call = call
       )
       xml2::xml_add_child(ts_node, "wsu:Created", pair$created)
       xml2::xml_add_child(ts_node, "wsu:Expires", pair$expires)

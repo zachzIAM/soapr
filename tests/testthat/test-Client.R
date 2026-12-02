@@ -365,7 +365,8 @@ test_that("Client supports httr2 config hooks (function and list) and with_mocke
   )
   expect_error(
     client_bad_type$Login(User = "u", Password = "p", Client = "c"),
-    "config must be NULL, a function, or a list"
+    "`config` must be `NULL`, a function, or a list",
+    class = "soapr_error"
   )
 
   client_bad_cfg <- Client$new(
@@ -377,7 +378,8 @@ test_that("Client supports httr2 config hooks (function and list) and with_mocke
   )
   expect_error(
     client_bad_cfg$Login(User = "u", Password = "p", Client = "c"),
-    "config modifier function must return an httr2_request object"
+    "`config` modifier function must return an .*httr2_request.* object",
+    class = "soapr_error"
   )
 
   # 4. httr2::with_mocked_responses() works with default req_perform transport
@@ -512,13 +514,15 @@ test_that("Client coerces plain-list arguments via arg_elem_def$type and rejects
   # Unknown/misspelled argument names fail fast and list valid arguments
   expect_error(
     svc$client$CreateOrder(Paylaod = list(version = 1L)),
-    "Unknown argument\\(s\\) 'Paylaod' for operation 'CreateOrder'\\. Valid arguments: Payload, DryRun"
+    "Unknown argument\\(s\\) 'Paylaod' for operation 'CreateOrder'.*Valid arguments: Payload, DryRun",
+    class = "soap_type_error"
   )
 
   # Unnamed arguments fail fast on complex input wrappers
   expect_error(
     svc$client$CreateOrder(list(version = 1L)),
-    "All arguments to 'CreateOrder' must be named\\. Valid arguments: Payload, DryRun"
+    "All arguments to 'CreateOrder' must be named.*Valid arguments: Payload, DryRun",
+    class = "soap_type_error"
   )
 })
 

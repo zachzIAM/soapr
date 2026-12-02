@@ -74,6 +74,18 @@ soap_format_op_signature <- function(op_name, op_def, schema) {
   sprintf("%s(%s)", op_name, paste(parts, collapse = ", "))
 }
 
+soap_cli_sub_bullets <- function(items) {
+  d <- cli::cli_div(theme = list(".soap_sub" = list("margin-left" = 2, "margin-top" = 0, "margin-bottom" = 0)))
+  cli::cli_par(class = "soap_sub")
+  cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(items, " ")))
+  cli::cli_end()
+  cli::cli_end(d)
+}
+
+soap_cli_row <- function(label, value, suffix = "") {
+  paste0(cli::style_dim(label), value, suffix)
+}
+
 soap_print_client_summary <- function(
   url,
   soap_version,
@@ -91,39 +103,58 @@ soap_print_client_summary <- function(
     "1.1"
   }
   ep <- if (!is.null(url) && length(url) == 1L && !is.na(url) && nzchar(url)) url else "(none)"
-  cat(title, "\n", sep = "")
+
+  rows <- character(0)
   if (!is.null(service_name) && length(service_name) == 1L && !is.na(service_name) && nzchar(service_name)) {
-    cat(sprintf("  Service:    %s\n", service_name))
+    rows <- c(rows, soap_cli_row("Service:    ", service_name))
   }
   if (!is.null(port_name) && length(port_name) == 1L && !is.na(port_name) && nzchar(port_name)) {
-    cat(sprintf("  Port:       %s (SOAP %s)\n", port_name, ver))
+    rows <- c(rows, soap_cli_row("Port:       ", sprintf("%s (SOAP %s)", port_name, ver)))
   } else {
-    cat(sprintf("  SOAP:       %s\n", ver))
+    rows <- c(rows, soap_cli_row("SOAP:       ", ver))
   }
-  cat(sprintf("  Endpoint:   %s\n", ep))
-  cat(sprintf("  Headers:    %d attached\n", as.integer(headers_count)))
+  rows <- c(
+    rows,
+    soap_cli_row("Endpoint:   ", ep),
+    soap_cli_row("Headers:    ", sprintf("%d attached", as.integer(headers_count)))
+  )
 
   op_names <- if (!is.null(operations)) names(operations) else character(0)
   n_ops <- length(op_names)
-  cat(sprintf("  Operations (%d):\n", n_ops))
-  if (n_ops == 0L) {
-    cat("    (none)\n")
-    return(invisible(NULL))
-  }
+  rows <- c(rows, cli::style_dim(sprintf("Operations (%d):", n_ops)))
 
-  shown <- op_names[seq_len(min(n_ops, max_ops))]
-  for (nm in shown) {
-    cat(sprintf("    - %s\n", soap_format_op_signature(nm, operations[[nm]], schema)))
-  }
-  if (n_ops > max_ops) {
-    cat(sprintf("    ... and %d more (use $describe_operation(name) to inspect)\n", n_ops - max_ops))
-  }
+  cli::cat_line(cli::cli_fmt({
+    cli::cli_text(cli::style_bold(soap_escape_cli_braces(title)))
+    cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(rows, " ")))
+    if (n_ops == 0L) {
+      soap_cli_sub_bullets(cli::style_dim("(none)"))
+    } else {
+      shown <- op_names[seq_len(min(n_ops, max_ops))]
+      op_items <- vapply(
+        shown,
+        function(nm) sprintf("- %s", soap_format_op_signature(nm, operations[[nm]], schema)),
+        character(1),
+        USE.NAMES = FALSE
+      )
+      if (n_ops > max_ops) {
+        op_items <- c(
+          op_items,
+          cli::style_dim(sprintf("... and %d more (use $describe_operation(name) to inspect)", n_ops - max_ops))
+        )
+      }
+      soap_cli_sub_bullets(op_items)
+    }
+  }))
   invisible(NULL)
 }
 
-soap_describe_operation <- function(op_name, op_def, schema) {
+soap_describe_operation <- function(op_name, op_def, schema, call = parent.frame()) {
   if (is.null(op_def)) {
-    stop(sprintf("Operation '%s' not found", op_name), call. = FALSE)
+    soap_abort_type(
+      soap_escape_cli_braces(sprintf("Operation '%s' not found.", op_name)),
+      type_name = op_name,
+      call = call
+    )
   }
   sig <- soap_format_op_signature(op_name, op_def, schema)
   args_info <- soap_format_operation_args(op_name, op_def, schema)
@@ -138,19 +169,21 @@ soap_describe_operation <- function(op_name, op_def, schema) {
     "(none)"
   }
 
-  cat(sprintf("<Operation: %s>\n", op_name))
-  cat(sprintf("  Signature:  %s\n", sig))
-  cat(sprintf("  SOAPAction: %s\n", action_str))
+  rows <- c(
+    soap_cli_row("Signature:  ", sig),
+    soap_cli_row("SOAPAction: ", action_str)
+  )
   if (!is.null(op_def$input_message) && length(op_def$input_message) == 1L && !is.na(op_def$input_message)) {
-    cat(sprintf("  Input:      %s\n", op_def$input_message))
+    rows <- c(rows, soap_cli_row("Input:      ", op_def$input_message))
   }
   if (!is.null(op_def$output_message) && length(op_def$output_message) == 1L && !is.na(op_def$output_message)) {
     out_elem <- soap_first_nonempty(op_def$output_element_qname, op_def$output_element)
-    if (soap_is_nonempty_scalar(out_elem)) {
-      cat(sprintf("  Output:     %s (%s)\n", op_def$output_message, out_elem))
+    out_val <- if (soap_is_nonempty_scalar(out_elem)) {
+      sprintf("%s (%s)", op_def$output_message, out_elem)
     } else {
-      cat(sprintf("  Output:     %s\n", op_def$output_message))
+      op_def$output_message
     }
+    rows <- c(rows, soap_cli_row("Output:     ", out_val))
   }
   if (
     !is.null(op_def$documentation) &&
@@ -158,14 +191,25 @@ soap_describe_operation <- function(op_name, op_def, schema) {
       !is.na(op_def$documentation) &&
       nzchar(trimws(op_def$documentation))
   ) {
-    cat(sprintf("  Docs:       %s\n", trimws(op_def$documentation)))
+    rows <- c(rows, soap_cli_row("Docs:       ", trimws(op_def$documentation)))
   }
   if (length(args_info) > 0L) {
-    cat("  Arguments:\n")
-    for (a in args_info) {
-      cat(sprintf("    - %s: %s\n", a$name, a$type))
-    }
+    rows <- c(rows, cli::style_dim("Arguments:"))
   }
+
+  cli::cat_line(cli::cli_fmt({
+    cli::cli_text(cli::style_bold(soap_escape_cli_braces(sprintf("<Operation: %s>", op_name))))
+    cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(rows, " ")))
+    if (length(args_info) > 0L) {
+      arg_items <- vapply(
+        args_info,
+        function(a) sprintf("- %s: %s", a$name, a$type),
+        character(1),
+        USE.NAMES = FALSE
+      )
+      soap_cli_sub_bullets(arg_items)
+    }
+  }))
   invisible(list(
     name = op_name,
     signature = sig,
@@ -231,9 +275,9 @@ soap_print_factory_summary <- function(
   simple_names <- labels[kinds == "simple"]
   element_names <- labels[kinds == "element"]
 
-  cat(title, "\n", sep = "")
+  rows <- character(0)
   if (length(ns_map) == 1L) {
-    cat(sprintf("  Namespace: %s\n", unname(ns_map[1L])))
+    rows <- c(rows, soap_cli_row("Namespace: ", unname(ns_map[1L])))
   } else if (length(ns_map) > 1L) {
     ns_pfxs <- names(ns_map)
     ns_labels <- vapply(
@@ -246,34 +290,59 @@ soap_print_factory_summary <- function(
       character(1),
       USE.NAMES = FALSE
     )
-    cat(sprintf("  Namespaces (%d): %s\n", length(ns_map), paste(ns_labels, collapse = ", ")))
+    rows <- c(
+      rows,
+      soap_cli_row(sprintf("Namespaces (%d): ", length(ns_map)), paste(ns_labels, collapse = ", "))
+    )
   }
-  cat(sprintf(
-    "  Types: %d (%d complex, %d simple, %d element)\n",
-    n_entries,
-    length(complex_names),
-    length(simple_names),
-    length(element_names)
-  ))
+  rows <- c(
+    rows,
+    soap_cli_row(
+      "Types: ",
+      sprintf(
+        "%d (%d complex, %d simple, %d element)",
+        n_entries,
+        length(complex_names),
+        length(simple_names),
+        length(element_names)
+      )
+    )
+  )
 
-  print_cat <- function(label, nms) {
+  fmt_cat <- function(label, nms) {
     if (length(nms) == 0L) {
-      return(invisible(NULL))
+      return(NULL)
     }
     shown <- nms[seq_len(min(length(nms), max_per_kind))]
-    suffix <- if (length(nms) > max_per_kind) sprintf(", ... (+%d more)", length(nms) - max_per_kind) else ""
-    cat(sprintf("  %-8s %s%s\n", paste0(label, ":"), paste(shown, collapse = ", "), suffix))
+    suffix <- if (length(nms) > max_per_kind) {
+      cli::style_dim(sprintf(", ... (+%d more)", length(nms) - max_per_kind))
+    } else {
+      ""
+    }
+    soap_cli_row(sprintf("%-9s", paste0(label, ":")), paste(shown, collapse = ", "), suffix = suffix)
   }
 
-  print_cat("Complex", complex_names)
-  print_cat("Simple", simple_names)
-  print_cat("Element", element_names)
+  rows <- c(
+    rows,
+    fmt_cat("Complex", complex_names),
+    fmt_cat("Simple", simple_names),
+    fmt_cat("Element", element_names)
+  )
+
+  cli::cat_line(cli::cli_fmt({
+    cli::cli_text(cli::style_bold(soap_escape_cli_braces(title)))
+    cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(rows, " ")))
+  }))
   invisible(NULL)
 }
 
-soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = NULL) {
+soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = NULL, call = parent.frame()) {
   if (is.null(schema)) {
-    stop(sprintf("Type '%s' not found", type_name), call. = FALSE)
+    soap_abort_type(
+      soap_escape_cli_braces(sprintf("Type '%s' not found.", type_name)),
+      type_name = type_name,
+      call = call
+    )
   }
 
   target_name <- type_name
@@ -292,18 +361,20 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
     domain = "types_first",
     error_on_missing = TRUE,
     error_on_ambiguous = TRUE,
-    call_hint = "describe_type"
+    call_hint = "describe_type",
+    call = call
   )
   td <- cand$def
   kind <- if (!is.null(td$kind) && length(td$kind) == 1L && !is.na(td$kind)) td$kind else "unknown"
-  cat(sprintf("<Type: %s (%s)>\n", cand$local, kind))
+
+  rows <- character(0)
   if (soap_is_nonempty_scalar(cand$ns)) {
-    cat(sprintf("  Namespace: %s\n", cand$ns))
+    rows <- c(rows, soap_cli_row("Namespace: ", cand$ns))
   }
   if (!is.null(constructor_map) && cand$key %in% names(constructor_map)) {
     ctor <- constructor_map[[cand$key]]
     if (soap_is_nonempty_scalar(ctor) && !identical(ctor, cand$local)) {
-      cat(sprintf("  Constructor: %s()\n", ctor))
+      rows <- c(rows, soap_cli_row("Constructor: ", sprintf("%s()", ctor)))
     }
   }
   if (!is.null(td$base) && length(td$base) == 1L && !is.na(td$base) && nzchar(td$base)) {
@@ -317,7 +388,7 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
     } else {
       td$base
     }
-    cat(sprintf("  Base: %s\n", base_str))
+    rows <- c(rows, soap_cli_row("Base: ", base_str))
   }
   if (!is.null(td$type) && length(td$type) == 1L && !is.na(td$type) && nzchar(td$type)) {
     type_str <- if (
@@ -330,13 +401,14 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
     } else {
       td$type
     }
-    cat(sprintf("  Type: %s\n", type_str))
+    rows <- c(rows, soap_cli_row("Type: ", type_str))
   }
   if (!is.null(td$values) && length(td$values) > 0L) {
-    cat(sprintf("  Values: %s\n", paste(td$values, collapse = ", ")))
+    rows <- c(rows, soap_cli_row("Values: ", paste(td$values, collapse = ", ")))
   }
+
+  attr_items <- character(0)
   if (!is.null(td$attributes) && length(td$attributes) > 0L) {
-    cat("  Attributes:\n")
     for (anm in names(td$attributes)) {
       at_def <- td$attributes[[anm]]
       at <- at_def$type
@@ -354,11 +426,12 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
       } else {
         "any"
       }
-      cat(sprintf("    - @%s: %s\n", anm, at_str))
+      attr_items <- c(attr_items, sprintf("- @%s: %s", anm, at_str))
     }
   }
+
+  elem_items <- character(0)
   if (!is.null(td$elements) && length(td$elements) > 0L) {
-    cat("  Elements:\n")
     for (enm in names(td$elements)) {
       el <- td$elements[[enm]]
       et <- el$type
@@ -381,9 +454,24 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
       } else {
         ""
       }
-      cat(sprintf("    - %s: %s%s\n", enm, et_str, occ))
+      elem_items <- c(elem_items, sprintf("- %s: %s%s", enm, et_str, occ))
     }
   }
+
+  cli::cat_line(cli::cli_fmt({
+    cli::cli_text(cli::style_bold(soap_escape_cli_braces(sprintf("<Type: %s (%s)>", cand$local, kind))))
+    if (length(rows) > 0L) {
+      cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(rows, " ")))
+    }
+    if (length(attr_items) > 0L) {
+      cli::cli_bullets(soap_named_chr(cli::style_dim("Attributes:"), " "))
+      soap_cli_sub_bullets(attr_items)
+    }
+    if (length(elem_items) > 0L) {
+      cli::cli_bullets(soap_named_chr(cli::style_dim("Elements:"), " "))
+      soap_cli_sub_bullets(elem_items)
+    }
+  }))
   invisible(td)
 }
 
@@ -441,10 +529,6 @@ soap_print_object <- function(x) {
   } else {
     "unknown"
   }
-  cat(sprintf("<soap_object: %s>\n", type_label))
-  if (soap_is_nonempty_scalar(soap_ns)) {
-    cat(sprintf("  Namespace: %s\n", soap_ns))
-  }
 
   soap_attrs <- attr(x, "soap_attrs")
   if (is.null(soap_attrs)) {
@@ -457,20 +541,34 @@ soap_print_object <- function(x) {
   attr_names <- intersect(soap_attrs, all_names)
   field_names <- setdiff(all_names, soap_attrs)
 
-  if (length(attr_names) > 0L) {
-    cat("  Attributes:\n")
-    for (anm in attr_names) {
-      cat(sprintf("    @%s: %s\n", anm, soap_format_object_value(x[[anm]])))
+  cli::cat_line(cli::cli_fmt({
+    cli::cli_text(cli::style_bold(soap_escape_cli_braces(sprintf("<soap_object: %s>", type_label))))
+    if (soap_is_nonempty_scalar(soap_ns)) {
+      cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(soap_cli_row("Namespace: ", soap_ns), " ")))
     }
-  }
-  if (length(field_names) > 0L) {
-    cat("  Fields:\n")
-    for (fnm in field_names) {
-      cat(sprintf("    %s: %s\n", fnm, soap_format_object_value(x[[fnm]])))
+    if (length(attr_names) > 0L) {
+      cli::cli_bullets(soap_named_chr(cli::style_dim("Attributes:"), " "))
+      attr_items <- vapply(
+        attr_names,
+        function(anm) sprintf("@%s: %s", anm, soap_format_object_value(x[[anm]])),
+        character(1),
+        USE.NAMES = FALSE
+      )
+      soap_cli_sub_bullets(attr_items)
     }
-  }
-  if (length(attr_names) == 0L && length(field_names) == 0L) {
-    cat("  (empty)\n")
-  }
+    if (length(field_names) > 0L) {
+      cli::cli_bullets(soap_named_chr(cli::style_dim("Fields:"), " "))
+      field_items <- vapply(
+        field_names,
+        function(fnm) sprintf("%s: %s", fnm, soap_format_object_value(x[[fnm]])),
+        character(1),
+        USE.NAMES = FALSE
+      )
+      soap_cli_sub_bullets(field_items)
+    }
+    if (length(attr_names) == 0L && length(field_names) == 0L) {
+      cli::cli_bullets(soap_named_chr(cli::style_dim("(empty)"), " "))
+    }
+  }))
   invisible(x)
 }

@@ -76,6 +76,8 @@ unlink(tmp)
 
 \item{\code{force_refresh}}{Logical, whether to bypass existing disk cache entries on this parse.}
 
+\item{\code{verbose}}{Logical, whether to emit diagnostic messages during WSDL loading.}
+
 \item{\code{element_form_default}}{The elementFormDefault value (qualified/unqualified).}
 
 \item{\code{attribute_form_default}}{The attributeFormDefault value (qualified/unqualified).}
@@ -117,7 +119,8 @@ Initialize the WSDLParser.
   fetcher = NULL,
   cache_dir = NULL,
   cache_ttl = Inf,
-  force_refresh = FALSE
+  force_refresh = FALSE,
+  verbose = FALSE
 )}\if{html}{\out{</div>}}
 }
 
@@ -144,6 +147,9 @@ numeric or \code{Inf}; default: \code{Inf}).}
 
 \item{\code{force_refresh}}{Logical; if \code{TRUE}, bypass existing disk cache entries during this
 parse and overwrite them with freshly fetched XML (default: \code{FALSE}).}
+
+\item{\code{verbose}}{Logical; if \code{TRUE} and disk caching is active, log cache hits and fetches
+via \code{cli::cli_inform()} (default: \code{FALSE}).}
 }
 \if{html}{\out{</div>}}
 }

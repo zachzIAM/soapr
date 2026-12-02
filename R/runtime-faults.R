@@ -1,3 +1,77 @@
+soap_escape_cli_braces <- function(x) {
+  nms <- names(x)
+  out <- gsub("{", "{{", as.character(x), fixed = TRUE)
+  out <- gsub("}", "}}", out, fixed = TRUE)
+  names(out) <- nms
+  out
+}
+
+soap_abort <- function(
+  message,
+  class = NULL,
+  ...,
+  call = parent.frame(),
+  .envir = parent.frame()
+) {
+  cls <- unique(c(class, "soapr_error"))
+  cli::cli_abort(
+    message = message,
+    class = cls,
+    ...,
+    call = call,
+    .envir = .envir
+  )
+}
+
+soap_abort_type <- function(
+  message,
+  type_name = NULL,
+  namespaces = NULL,
+  ...,
+  call = parent.frame(),
+  .envir = parent.frame()
+) {
+  soap_abort(
+    message = message,
+    class = "soap_type_error",
+    type_name = type_name,
+    namespaces = namespaces,
+    ...,
+    call = call,
+    .envir = .envir
+  )
+}
+
+soap_abort_wsdl <- function(
+  message,
+  ...,
+  call = parent.frame(),
+  .envir = parent.frame()
+) {
+  soap_abort(
+    message = message,
+    class = "soap_wsdl_error",
+    ...,
+    call = call,
+    .envir = .envir
+  )
+}
+
+soap_abort_response <- function(
+  message,
+  ...,
+  call = parent.frame(),
+  .envir = parent.frame()
+) {
+  soap_abort(
+    message = message,
+    class = "soap_response_error",
+    ...,
+    call = call,
+    .envir = .envir
+  )
+}
+
 soap_fault_condition <- function(
   code = NA_character_,
   reason = NA_character_,
@@ -20,7 +94,7 @@ soap_fault_condition <- function(
       detail = detail,
       soap_version = soap_version
     ),
-    class = c("soap_fault", "error", "condition")
+    class = c("soap_fault", "soapr_error", "error", "condition")
   )
 }
 

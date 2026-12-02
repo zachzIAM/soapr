@@ -336,6 +336,121 @@ soap_pick_candidate_by_domain <- function(matches, domain) {
   matches[[1L]]
 }
 
+soap_named_chr <- function(x, nm) {
+  names(x) <- rep(nm, length(x))
+  x
+}
+
+soap_validate_enum <- function(val, choices, arg_name, call = parent.frame()) {
+  if (
+    is.null(val) ||
+      length(val) == 0L ||
+      soap_is_nil(val) ||
+      (is.atomic(val) && length(val) == 1L && is.na(val))
+  ) {
+    return(invisible(val))
+  }
+  val_chr <- as.character(unlist(val, use.names = FALSE))
+  bad_vals <- val_chr[!is.na(val_chr) & !val_chr %in% choices]
+  if (length(bad_vals) > 0L) {
+    bad_str <- paste(bad_vals, collapse = ", ")
+    allowed_str <- paste(choices, collapse = ", ")
+    soap_abort_type(
+      c(
+        sprintf("Invalid value '%s' for argument '%s'.", bad_str, arg_name),
+        "i" = paste0("Allowed values: ", soap_escape_cli_braces(allowed_str))
+      ),
+      call = call
+    )
+  }
+  invisible(val)
+}
+
+soap_abort_missing_type <- function(
+  name,
+  cands,
+  reg = NULL,
+  target_ns = NULL,
+  local_name = NULL,
+  unknown_prefix = NULL,
+  call_hint = NULL,
+  call = parent.frame()
+) {
+  fn_label <- if (soap_is_nonempty_scalar(call_hint)) call_hint else "factory$create"
+  loc <- soap_first_nonempty(local_name, name)
+  other <- if (length(cands) > 0L) Filter(function(c) identical(c$local, loc), cands) else list()
+  avail_ns <- if (length(other) > 0L) {
+    unique(vapply(
+      other,
+      function(c) if (soap_is_nonempty_scalar(c$ns)) c$ns else "(no namespace)",
+      character(1)
+    ))
+  } else if (!is.null(reg$namespaces) && length(reg$namespaces) > 0L) {
+    unique(unname(as.character(reg$namespaces)))
+  } else {
+    character(0)
+  }
+
+  bullets <- character(0)
+  if (soap_is_nonempty_scalar(unknown_prefix)) {
+    known_pfx <- if (!is.null(reg$namespaces) && length(reg$namespaces) > 0L) {
+      paste(sprintf("%s=%s", names(reg$namespaces), as.character(reg$namespaces)), collapse = ", ")
+    } else {
+      "(none)"
+    }
+    bullets <- c(
+      bullets,
+      soap_named_chr(
+        paste0("Unknown namespace prefix '", unknown_prefix, "'. Known prefixes: ", known_pfx),
+        "i"
+      )
+    )
+    msg_header <- sprintf("Type '%s' not found.", name)
+  } else if (soap_is_nonempty_scalar(target_ns)) {
+    msg_header <- sprintf("Type '%s' not found in namespace '%s'.", loc, target_ns)
+  } else {
+    msg_header <- sprintf("Type '%s' not found.", name)
+  }
+
+  if (length(other) > 0L) {
+    real_ns <- avail_ns[avail_ns != "(no namespace)"]
+    if (length(real_ns) > 0L) {
+      bullets <- c(
+        bullets,
+        soap_named_chr(
+          paste0("Available namespace(s) for '", loc, "': ", paste(real_ns, collapse = ", ")),
+          "i"
+        ),
+        soap_named_chr(
+          paste0(
+            "Try `", fn_label, "(\"", loc, "\", ns = \"", real_ns[1], "\")` or `",
+            fn_label, "(\"{", real_ns[1], "}", loc, "\")`."
+          ),
+          "i"
+        )
+      )
+    } else {
+      bullets <- c(
+        bullets,
+        soap_named_chr(paste0("Available namespace(s) for '", loc, "': ", paste(avail_ns, collapse = ", ")), "i")
+      )
+    }
+  } else if (is.null(unknown_prefix) && length(avail_ns) > 0L) {
+    bullets <- c(
+      bullets,
+      soap_named_chr(paste0("Available schema namespace(s): ", paste(avail_ns, collapse = ", ")), "i")
+    )
+  }
+
+  msg_vec <- soap_escape_cli_braces(c(msg_header, bullets))
+  soap_abort_type(
+    msg_vec,
+    type_name = name,
+    namespaces = avail_ns[avail_ns != "(no namespace)"],
+    call = call
+  )
+}
+
 soap_resolve_candidate <- function(
   name,
   ns = NULL,
@@ -343,12 +458,13 @@ soap_resolve_candidate <- function(
   domain = c("types_first", "elements_first", "both"),
   error_on_missing = FALSE,
   error_on_ambiguous = FALSE,
-  call_hint = NULL
+  call_hint = NULL,
+  call = parent.frame()
 ) {
   domain <- match.arg(domain)
   if (!soap_is_nonempty_scalar(name)) {
     if (error_on_missing) {
-      stop("Type name must be a non-empty character string", call. = FALSE)
+      soap_abort_type("Type name must be a non-empty character string.", type_name = NULL, call = call)
     }
     return(NULL)
   }
@@ -358,7 +474,7 @@ soap_resolve_candidate <- function(
   pq <- soap_parse_qname(name)
   if (is.null(pq)) {
     if (error_on_missing) {
-      stop(sprintf("Type '%s' not found", name), call. = FALSE)
+      soap_abort_missing_type(name, cands, reg = reg, call_hint = call_hint, call = call)
     }
     return(NULL)
   }
@@ -367,14 +483,16 @@ soap_resolve_candidate <- function(
   if (soap_is_nonempty_scalar(ns)) {
     target_ns <- trimws(as.character(ns))
     if (!is.null(pq$ns) && !identical(pq$ns, target_ns)) {
-      stop(
-        sprintf(
-          "Conflicting namespace for '%s': '{%s}' vs ns = '%s'",
-          pq$local,
-          pq$ns,
-          target_ns
-        ),
-        call. = FALSE
+      pq_ns <- pq$ns
+      pq_loc <- pq$local
+      soap_abort_type(
+        soap_escape_cli_braces(c(
+          sprintf("Conflicting namespace for '%s'.", pq_loc),
+          "x" = sprintf("QName specifies '%s', while `ns` is '%s'.", pq_ns, target_ns)
+        )),
+        type_name = name,
+        namespaces = unique(c(pq_ns, target_ns)),
+        call = call
       )
     }
     matches <- Filter(function(c) identical(c$local, pq$local) && identical(c$ns, target_ns), cands)
@@ -386,25 +504,15 @@ soap_resolve_candidate <- function(
       return(soap_pick_candidate_by_domain(matches, domain))
     }
     if (error_on_missing) {
-      other <- Filter(function(c) identical(c$local, pq$local), cands)
-      if (length(other) > 0L) {
-        avail <- unique(vapply(
-          other,
-          function(c) if (soap_is_nonempty_scalar(c$ns)) c$ns else "(no namespace)",
-          character(1)
-        ))
-        stop(
-          sprintf(
-            "Type '%s' not found in namespace '%s'. Available namespace(s) for '%s': %s",
-            pq$local,
-            target_ns,
-            pq$local,
-            paste(avail, collapse = ", ")
-          ),
-          call. = FALSE
-        )
-      }
-      stop(sprintf("Type '%s' not found in namespace '%s'", pq$local, target_ns), call. = FALSE)
+      soap_abort_missing_type(
+        name,
+        cands,
+        reg = reg,
+        target_ns = target_ns,
+        local_name = pq$local,
+        call_hint = call_hint,
+        call = call
+      )
     }
     return(NULL)
   }
@@ -416,23 +524,14 @@ soap_resolve_candidate <- function(
       return(soap_pick_candidate_by_domain(matches, domain))
     }
     if (error_on_missing) {
-      other <- Filter(function(c) identical(c$local, pq$local), cands)
-      if (length(other) > 0L) {
-        avail <- unique(vapply(
-          other,
-          function(c) soap_format_qname(c$local, c$ns),
-          character(1)
-        ))
-        stop(
-          sprintf(
-            "Type '%s' not found. Available definition(s): %s",
-            name,
-            paste(avail, collapse = ", ")
-          ),
-          call. = FALSE
-        )
-      }
-      stop(sprintf("Type '%s' not found", name), call. = FALSE)
+      soap_abort_missing_type(
+        name,
+        cands,
+        reg = reg,
+        local_name = pq$local,
+        call_hint = call_hint,
+        call = call
+      )
     }
     return(NULL)
   }
@@ -460,15 +559,19 @@ soap_resolve_candidate <- function(
       }
       if (length(ns_vals) > 1L) {
         if (error_on_ambiguous) {
-          stop(
-            soap_format_ambiguous_error(pq$local, matches, reg, call_hint = call_hint),
-            call. = FALSE
-          )
+          soap_abort_ambiguous_type(pq$local, matches, reg, call_hint = call_hint, call = call)
         }
         return(NULL)
       }
       if (error_on_missing) {
-        stop(sprintf("Type '%s' not found", name), call. = FALSE)
+        soap_abort_missing_type(
+          name,
+          cands,
+          reg = reg,
+          local_name = pq$local,
+          call_hint = call_hint,
+          call = call
+        )
       }
       return(NULL)
     }
@@ -485,14 +588,14 @@ soap_resolve_candidate <- function(
       ))
     }
     if (error_on_missing) {
-      known_pfx <- if (length(reg$namespaces) > 0L) {
-        paste(sprintf("%s=%s", names(reg$namespaces), as.character(reg$namespaces)), collapse = ", ")
-      } else {
-        "(none)"
-      }
-      stop(
-        sprintf("Unknown namespace prefix '%s' in '%s'. Known prefixes: %s", pq$prefix, name, known_pfx),
-        call. = FALSE
+      soap_abort_missing_type(
+        name,
+        cands,
+        reg = reg,
+        local_name = pq$local,
+        unknown_prefix = pq$prefix,
+        call_hint = call_hint,
+        call = call
       )
     }
     return(NULL)
@@ -502,7 +605,14 @@ soap_resolve_candidate <- function(
   matches <- Filter(function(c) identical(c$local, pq$local), cands)
   if (length(matches) == 0L) {
     if (error_on_missing) {
-      stop(sprintf("Type '%s' not found", name), call. = FALSE)
+      soap_abort_missing_type(
+        name,
+        cands,
+        reg = reg,
+        local_name = pq$local,
+        call_hint = call_hint,
+        call = call
+      )
     }
     return(NULL)
   }
@@ -517,16 +627,20 @@ soap_resolve_candidate <- function(
   }
 
   if (error_on_ambiguous) {
-    stop(
-      soap_format_ambiguous_error(pq$local, matches, reg, call_hint = call_hint),
-      call. = FALSE
-    )
+    soap_abort_ambiguous_type(pq$local, matches, reg, call_hint = call_hint, call = call)
   }
   NULL
 }
 
-soap_format_ambiguous_error <- function(local_name, matches, registry = NULL, call_hint = NULL) {
+soap_abort_ambiguous_type <- function(
+  local_name,
+  matches,
+  registry = NULL,
+  call_hint = NULL,
+  call = parent.frame()
+) {
   seen_qnames <- character(0)
+  seen_ns <- character(0)
   lines <- character(0)
   examples <- character(0)
   fn_label <- if (soap_is_nonempty_scalar(call_hint)) call_hint else "factory$create"
@@ -537,28 +651,36 @@ soap_format_ambiguous_error <- function(local_name, matches, registry = NULL, ca
       next
     }
     seen_qnames <- c(seen_qnames, qn)
-    lines <- c(lines, sprintf("  - %s (%s)", qn, m$kind))
-    if (soap_is_nonempty_scalar(m$ns) && length(examples) < 4L) {
+    if (soap_is_nonempty_scalar(m$ns)) {
+      seen_ns <- unique(c(seen_ns, m$ns))
+    }
+    lines <- c(lines, soap_named_chr(sprintf("%s (%s)", qn, m$kind), "*"))
+    if (soap_is_nonempty_scalar(m$ns) && length(examples) < 6L) {
       examples <- c(
         examples,
-        sprintf('  %s("%s", ns = "%s")', fn_label, m$local, m$ns),
-        sprintf('  %s("%s")', fn_label, qn)
+        soap_named_chr(sprintf('`%s("%s", ns = "%s")`', fn_label, m$local, m$ns), "i"),
+        soap_named_chr(sprintf('`%s("%s")`', fn_label, qn), "i")
       )
       pfx <- soap_preferred_ns_prefix(m$ns, registry)
       if (soap_is_nonempty_scalar(pfx)) {
-        examples <- c(examples, sprintf('  %s("%s:%s")', fn_label, pfx, m$local))
+        examples <- c(
+          examples,
+          soap_named_chr(sprintf('`%s("%s:%s")`', fn_label, pfx, m$local), "i")
+        )
       }
     }
   }
 
-  paste(
-    c(
-      sprintf("Type '%s' is ambiguous across %d namespaces:", local_name, length(seen_qnames)),
-      lines,
-      "Disambiguate with one of:",
-      unique(examples)
-    ),
-    collapse = "\n"
+  msg_vec <- soap_escape_cli_braces(c(
+    sprintf("Type '%s' is ambiguous across %d namespaces.", local_name, length(seen_qnames)),
+    lines,
+    examples[!duplicated(examples)]
+  ))
+  soap_abort_type(
+    msg_vec,
+    type_name = local_name,
+    namespaces = seen_ns,
+    call = call
   )
 }
 
