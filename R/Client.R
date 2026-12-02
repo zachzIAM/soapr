@@ -79,6 +79,10 @@ Client <- R6::R6Class(
     last_response = NULL,
     #' @field verbose Logical, whether to print debug info.
     verbose = FALSE,
+    #' @field persist_cookies Logical, whether to preserve HTTP session cookies across requests.
+    persist_cookies = TRUE,
+    #' @field cookie_file File path to the per-client cookie jar when \code{persist_cookies = TRUE}.
+    cookie_file = NULL,
 
     #' @description
     #' Initialize the Client.
@@ -89,12 +93,20 @@ Client <- R6::R6Class(
     #'   (default: \code{httr2::req_perform}).
     #' @param verbose Logical, whether to print debug info (default: FALSE).
     #' @param config Optional \code{httr2} request modifier function or configuration list (default: NULL).
+    #' @param persist_cookies Logical; if \code{TRUE}, persist HTTP session cookies across
+    #'   requests on this client using \code{httr2::req_cookie_preserve()} (default: \code{TRUE}).
+    #' @param cookie_file Optional path to a Netscape cookie jar file; when \code{NULL} and
+    #'   \code{persist_cookies = TRUE}, a dedicated temporary cookie file is created per client
+    #'   and removed on finalization (default: \code{NULL}).
     initialize = function(wsdl,
                           port_def = NULL,
                           factory = NULL,
                           transport = httr2::req_perform,
                           verbose = FALSE,
-                          config = NULL) {
+                          config = NULL,
+                          persist_cookies = TRUE,
+                          cookie_file = NULL) {
+      jar <- soap_init_cookie_jar(persist_cookies = persist_cookies, cookie_file = cookie_file)
       self$wsdl <- wsdl
       if (is.null(port_def)) {
         # Default to first port of first service
@@ -110,6 +122,9 @@ Client <- R6::R6Class(
       self$target_namespace <- self$wsdl$get_target_namespace()
       self$verbose <- verbose
       self$config <- config
+      self$persist_cookies <- isTRUE(persist_cookies)
+      self$cookie_file <- jar$path
+      private$owns_cookie_file <- jar$owned
       self$operations <- self$wsdl$get_operations(self$port_def$binding)
       self$serializer <- XMLSerializer$new(
         element_form_default = self$wsdl$element_form_default,
@@ -140,6 +155,14 @@ Client <- R6::R6Class(
     #' Clear all attached SOAP headers.
     clear_headers = function() {
       self$headers <- list()
+      invisible(self)
+    },
+
+    #' @description
+    #' Clear any persisted HTTP session cookies stored for this client.
+    #' @return Invisibly returns \code{self}.
+    clear_cookies = function() {
+      soap_clear_cookie_jar(self$cookie_file)
       invisible(self)
     },
 
@@ -281,18 +304,12 @@ Client <- R6::R6Class(
       action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
       body_xml <- as.character(envelope)
       if (self$verbose) {
-        endpoint_url <- if (soap_is_nonempty_scalar(self$port_def$location)) {
-          self$port_def$location
-        } else {
-          "(none)"
-        }
-        act_str <- if (nzchar(action)) action else "(none)"
-        req_xml_str <- body_xml
-        cli::cli_inform(c(
-          "i" = "SOAP {soap_version} request to {.url {endpoint_url}} (action: {.val {act_str}})",
-          "Request XML:",
-          "{req_xml_str}"
-        ))
+        soap_log_request(
+          soap_version = soap_version,
+          endpoint = self$port_def$location,
+          action = action,
+          body_xml = body_xml
+        )
       }
 
       req <- soap_build_request(
@@ -301,6 +318,7 @@ Client <- R6::R6Class(
         soap_version = soap_version,
         body_xml = body_xml,
         config = self$config,
+        cookie_path = self$cookie_file,
         call = parent.frame()
       )
       req_headers <- unclass(req$headers)
@@ -324,7 +342,7 @@ Client <- R6::R6Class(
       )
 
       # Check for SOAP Fault
-      self$handle_fault(response)
+      self$handle_fault(response, call = parent.frame())
 
       # Parse Response
       content <- if (!is.null(parsed_xml)) {
@@ -332,14 +350,8 @@ Client <- R6::R6Class(
       } else {
         self$serializer$deserialize_response(response, call = parent.frame())
       }
-      if (self$verbose && inherits(content, "xml_node")) {
-        resp_xml_str <- as.character(content)
-        status_code <- httr2::resp_status(response)
-        cli::cli_inform(c(
-          "i" = "SOAP {soap_version} response ({status_code})",
-          "Response XML:",
-          "{resp_xml_str}"
-        ))
+      if (self$verbose) {
+        soap_log_response(soap_version = soap_version, response = response, content = content)
       }
 
       soap_extract_response_object(
@@ -352,10 +364,12 @@ Client <- R6::R6Class(
     #' @description
     #' Handle SOAP Faults.
     #' @param response An \code{httr2_response} object.
-    handle_fault = function(response) {
+    #' @param call Execution environment used for error call attribution.
+    handle_fault = function(response, call = parent.frame()) {
       soap_handle_fault(
         response = response,
-        deserialize_fn = function(r) self$serializer$deserialize_response(r)
+        deserialize_fn = function(r) self$serializer$deserialize_response(r),
+        call = call
       )
     },
 
@@ -385,6 +399,12 @@ Client <- R6::R6Class(
     }
   ),
   private = list(
+    owns_cookie_file = FALSE,
+    finalize = function() {
+      if (isTRUE(private$owns_cookie_file)) {
+        soap_clear_cookie_jar(self$cookie_file)
+      }
+    },
     resolve_complex_type = function(type_name) {
       types <- self$factory$types
       cur <- type_name

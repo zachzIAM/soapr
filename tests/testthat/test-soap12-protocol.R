@@ -314,6 +314,6 @@ test_that("Dynamic and static clients emit compliant SOAP 1.1 and SOAP 1.2 envel
     "<env:Detail>Timeout</env:Detail></env:Fault></env:Body></env:Envelope>"
   )
   state$next_resp <- make_soap12_test_response("http://example.com/v12", fault12, status = 500L)
-  expect_error(svc12$client$Ping(Msg = "err"), "SOAP Fault: \\[env:Receiver\\] V12 Fail\nDetail: Timeout")
-  expect_error(stat12$Ping(Msg = "err"), "SOAP Fault: \\[env:Receiver\\] V12 Fail\nDetail: Timeout")
+  expect_error(svc12$client$Ping(Msg = "err"), "SOAP Fault: \\[env:Receiver\\] V12 Fail.*Detail: Timeout")
+  expect_error(stat12$Ping(Msg = "err"), "SOAP Fault: \\[env:Receiver\\] V12 Fail.*Detail: Timeout")
 })

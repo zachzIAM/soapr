@@ -149,16 +149,15 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     transport = function(req) make_resp(fault11_xml)
   )
   cond11 <- tryCatch(client11$TestOperation(), soap_fault = function(e) e)
-  expect_s3_class(cond11, c("soap_fault", "error", "condition"))
+  expect_s3_class(cond11, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
   expect_identical(cond11$code, "soap:Client")
   expect_null(cond11$subcode)
   expect_identical(cond11$reason, "Invalid parameters")
   expect_identical(cond11$detail, "Parameter X is missing")
   expect_identical(cond11$soap_version, "1.1")
-  expect_identical(
-    cond11$message,
-    "SOAP Fault: [soap:Client] Invalid parameters\nDetail: Parameter X is missing"
-  )
+  expect_identical(unname(cond11$message), "SOAP Fault: [soap:Client] Invalid parameters")
+  expect_match(conditionMessage(cond11), "Detail: Parameter X is missing")
+  expect_match(conditionMessage(cond11), "SOAP version: 1\\.1")
 
   # SOAP 1.1 fault without detail
   fault11_nodetail_xml <- paste0(
@@ -175,11 +174,11 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     transport = function(req) make_resp(fault11_nodetail_xml)
   )
   cond11_nd <- tryCatch(client11_nd$TestOperation(), soap_fault = function(e) e)
-  expect_s3_class(cond11_nd, "soap_fault")
+  expect_s3_class(cond11_nd, c("soap_fault", "soapr_error"))
   expect_identical(cond11_nd$code, "soap:Server")
   expect_null(cond11_nd$detail)
   expect_identical(cond11_nd$soap_version, "1.1")
-  expect_identical(cond11_nd$message, "SOAP Fault: [soap:Server] Internal failure")
+  expect_identical(unname(cond11_nd$message), "SOAP Fault: [soap:Server] Internal failure")
 
   # SOAP 1.2 fault with Subcode and localized Reason texts
   fault12_xml <- paste0(
@@ -203,11 +202,14 @@ test_that("SOAP Faults raise structured soap_fault S3 conditions", {
     transport = function(req) make_resp(fault12_xml, ct = "application/soap+xml")
   )
   cond12 <- tryCatch(client12$TestOperation(), soap_fault = function(e) e)
-  expect_s3_class(cond12, c("soap_fault", "error", "condition"))
+  expect_s3_class(cond12, c("soap_fault", "soapr_error", "rlang_error", "error", "condition"))
   expect_identical(cond12$code, "env:Sender")
   expect_identical(cond12$subcode, "rpc:BadArguments")
   expect_identical(cond12$reason, "Sender Timeout")
   expect_identical(cond12$detail, "1000")
   expect_identical(cond12$soap_version, "1.2")
-  expect_identical(cond12$message, "SOAP Fault: [env:Sender] Sender Timeout\nDetail: 1000")
+  expect_identical(unname(cond12$message), "SOAP Fault: [env:Sender] Sender Timeout")
+  expect_match(conditionMessage(cond12), "Detail: 1000")
+  expect_match(conditionMessage(cond12), "Subcode: rpc:BadArguments")
+  expect_match(conditionMessage(cond12), "SOAP version: 1\\.2")
 })

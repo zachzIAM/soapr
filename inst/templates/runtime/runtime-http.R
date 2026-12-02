@@ -73,12 +73,77 @@ soap_apply_config <- function(req, config = NULL, call = parent.frame()) {
   req
 }
 
+soap_init_cookie_jar <- function(persist_cookies = TRUE, cookie_file = NULL, call = parent.frame()) {
+  if (!is.logical(persist_cookies) || length(persist_cookies) != 1L || is.na(persist_cookies)) {
+    soap_abort("{.arg persist_cookies} must be {.code TRUE} or {.code FALSE}.", call = call)
+  }
+  if (!is.null(cookie_file)) {
+    if (
+      !is.character(cookie_file) ||
+        length(cookie_file) != 1L ||
+        is.na(cookie_file) ||
+        !nzchar(trimws(cookie_file))
+    ) {
+      soap_abort("{.arg cookie_file} must be {.code NULL} or a non-empty file path string.", call = call)
+    }
+  }
+  if (!isTRUE(persist_cookies)) {
+    return(list(path = NULL, owned = FALSE))
+  }
+  if (!is.null(cookie_file)) {
+    return(list(path = trimws(cookie_file), owned = FALSE))
+  }
+  list(
+    path = tempfile("soapr_cookies_", fileext = ".txt"),
+    owned = TRUE
+  )
+}
+
+soap_clear_cookie_jar <- function(cookie_path) {
+  if (
+    !is.null(cookie_path) &&
+      length(cookie_path) == 1L &&
+      !is.na(cookie_path) &&
+      nzchar(cookie_path) &&
+      file.exists(cookie_path)
+  ) {
+    unlink(cookie_path)
+  }
+  invisible(NULL)
+}
+
+soap_log_request <- function(soap_version, endpoint, action, body_xml) {
+  cli::cli_inform(c(
+    "i" = paste0(
+      "SOAP {soap_version} request to ",
+      "{.url {if (!is.null(endpoint) && length(endpoint) == 1L && !is.na(endpoint) && nzchar(endpoint)) ",
+      "endpoint else '(none)'}} ",
+      "(action: {.val {if (!is.null(action) && length(action) == 1L && !is.na(action) && nzchar(action)) ",
+      "action else '(none)'}})"
+    ),
+    "Request XML:",
+    "{body_xml}"
+  ))
+}
+
+soap_log_response <- function(soap_version, response, content) {
+  if (inherits(content, "xml_node")) {
+    cli::cli_inform(c(
+      "i" = "SOAP {soap_version} response ({httr2::resp_status(response)})",
+      "Response XML:",
+      "{as.character(content)}"
+    ))
+  }
+  invisible(NULL)
+}
+
 soap_build_request <- function(
   url,
   action = "",
   soap_version = "1.1",
   body_xml = "",
   config = NULL,
+  cookie_path = NULL,
   call = parent.frame()
 ) {
   action_val <- if (is.null(action) || length(action) != 1L || is.na(action)) "" else action
@@ -93,6 +158,9 @@ soap_build_request <- function(
   }
   req <- httr2::req_body_raw(req, body_xml, type = ct)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
+  if (!is.null(cookie_path) && length(cookie_path) == 1L && !is.na(cookie_path) && nzchar(cookie_path)) {
+    req <- httr2::req_cookie_preserve(req, cookie_path)
+  }
 
   soap_apply_config(req, config, call = call)
 }
