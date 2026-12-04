@@ -1,3 +1,8 @@
+# soapr 1.10.0 (2026-12-04)
+
+### Features
+- preserve maintainer DESCRIPTION and LICENSE fields on regeneration (#98) (19ee8b5)
+
 # soapr 1.9.2 (2026-12-04)
 
 ### Bug Fixes
