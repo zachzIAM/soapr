@@ -76,7 +76,10 @@ soap_format_op_signature <- function(op_name, op_def, schema, nbsp = FALSE) {
 }
 
 soap_wrap_line <- function(line, avail, eff_exdent) {
-  too_wide <- function(lines) any(cli::ansi_nchar(lines) > avail)
+  if (is.na(line)) {
+    return(character(0))
+  }
+  too_wide <- function(lines) isTRUE(any(cli::ansi_nchar(lines) > avail))
 
   wrapped <- as.character(cli::ansi_strwrap(line, width = avail, exdent = eff_exdent))
   if (!too_wide(wrapped)) {
@@ -91,6 +94,7 @@ soap_wrap_line <- function(line, avail, eff_exdent) {
     return(wrapped_sp)
   }
 
+  # soap_cli_row() closes dim ANSI styling on `label` before `value`, so splitting at `(` preserves styling.
   m <- regexpr("[[:alnum:]_][(]", line)
   if (m[[1L]] < 1L) {
     return(wrapped_sp)
