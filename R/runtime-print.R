@@ -95,7 +95,7 @@ soap_cli_row_wrap <- function(label, value, suffix = "", indent = 2L) {
   soap_cli_wrap(
     soap_cli_row(label, value, suffix = suffix),
     indent = indent,
-    exdent = cli::ansi_nchar(label)
+    exdent = cli::ansi_nchar(gsub(" +", " ", label))
   )
 }
 
@@ -227,7 +227,7 @@ soap_describe_operation <- function(op_name, op_def, schema, call = parent.frame
     lines <- c(lines, soap_cli_wrap(cli::style_dim("Arguments:"), indent = 2L))
     arg_items <- vapply(
       args_info,
-      function(a) sprintf("- %s: %s", a$name, a$type),
+      function(a) sprintf("-\u00a0%s:\u00a0%s", a$name, a$type),
       character(1),
       USE.NAMES = FALSE
     )
@@ -454,7 +454,7 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
       } else {
         "any"
       }
-      attr_items <- c(attr_items, sprintf("- @%s: %s", anm, at_str))
+      attr_items <- c(attr_items, sprintf("-\u00a0@%s:\u00a0%s", anm, at_str))
     }
     lines <- c(lines, soap_cli_wrap(cli::style_dim("Attributes:"), indent = 2L))
     lines <- c(lines, soap_cli_wrap(attr_items, indent = 4L, exdent = 2L))
@@ -484,7 +484,7 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
       } else {
         ""
       }
-      elem_items <- c(elem_items, sprintf("- %s: %s%s", enm, et_str, occ))
+      elem_items <- c(elem_items, sprintf("-\u00a0%s:\u00a0%s%s", enm, et_str, occ))
     }
     lines <- c(lines, soap_cli_wrap(cli::style_dim("Elements:"), indent = 2L))
     lines <- c(lines, soap_cli_wrap(elem_items, indent = 4L, exdent = 2L))

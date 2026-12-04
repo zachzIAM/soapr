@@ -302,8 +302,8 @@ test_that("Client print and describe_operation wrap long signatures with hanging
     arg_idx <- grep("^  Arguments:", op_lines)
     sig_cont <- op_lines[seq.int(sig_idx + 1L, act_idx - 1L)]
     out_cont <- op_lines[seq.int(out_idx + 1L, arg_idx - 1L)]
-    expect_true(length(sig_cont) > 0L && all(grepl("^              [^ ]", sig_cont)))
-    expect_true(length(out_cont) > 0L && all(grepl("^              [^ ]", out_cont)))
+    expect_true(length(sig_cont) > 0L && all(grepl("^             [^ ]", sig_cont)))
+    expect_true(length(out_cont) > 0L && all(grepl("^          [^ ]", out_cont)))
   })
 
   # At width = 200, multi-arg signatures do not wrap onto continuation lines

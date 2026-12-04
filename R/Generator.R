@@ -400,7 +400,7 @@ Generator <- R6::R6Class(
           }
         }
       }
-      endpoints <- unique(endpoints)
+      endpoints <- unique(endpoints[nzchar(endpoints)])
 
       src <- self$wsdl$source
       wsdl_url <- if (soap_is_nonempty_scalar(src) && grepl("^https?://", trimws(src), ignore.case = TRUE)) {
@@ -410,7 +410,8 @@ Generator <- R6::R6Class(
       }
 
       tns <- self$wsdl$get_target_namespace()
-      target_ns <- if (soap_is_nonempty_scalar(tns)) trimws(as.character(tns)) else NULL
+      tns_trim <- if (soap_is_nonempty_scalar(tns)) trimws(as.character(tns)) else ""
+      target_ns <- if (nzchar(tns_trim)) tns_trim else NULL
 
       ops <- sort(names(private$collect_all_operations()))
 

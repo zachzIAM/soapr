@@ -475,16 +475,6 @@ test_that("Generated README populates service metadata, respects regeneration ma
   custom_after <- c("", "## Custom Install", "Keep this exact footer.", "Line 2.")
   writeLines(c(custom_before, block_lines, custom_after), readme_path)
 
-  reduced_xml <- sub(
-    '<operation name="Logout">.*?</operation>',
-    "",
-    remote_xml
-  )
-  reduced_xml <- sub(
-    '<wsdl:operation name="Logout">.*?</wsdl:operation>',
-    "",
-    reduced_xml
-  )
   # Remove Logout from portType + binding using xml2 cleanly
   doc <- xml2::read_xml(bdti_path)
   for (n in xml2::xml_find_all(doc, ".//*[@name='Logout']")) {

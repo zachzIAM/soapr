@@ -43,11 +43,11 @@
     Output
       <Operation: SubmitStressTestPortfolioReport>
         Signature: SubmitStressTestPortfolioReport(Column: Column[],
-                    Scenarios: NameOwner[], ReportSettings: KeyValue[])
+                   Scenarios: NameOwner[], ReportSettings: KeyValue[])
         SOAPAction: (none)
         Input: SubmitStressTestPortfolioReportInputMessage
         Output: SubmitStressTestPortfolioReportOutputMessage
-                    ({http://barra.com/cp/bdti}SubmitStressTestPortfolioReportResponse)
+                ({http://barra.com/cp/bdti}SubmitStressTestPortfolioReportResponse)
         Arguments:
           - Column: Column[]
           - Scenarios: NameOwner[]
