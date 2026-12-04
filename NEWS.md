@@ -1,3 +1,8 @@
+# soapr 1.9.2 (2026-12-04)
+
+### Bug Fixes
+- populate/preserve generated README, wrap client prints, and unindent detached_docs (#97) (d5a1888)
+
 # soapr (development version)
 
 ### Bug Fixes
