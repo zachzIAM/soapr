@@ -1,3 +1,8 @@
+# soapr (development version)
+
+### Bug Fixes
+- `soap_cli_wrap()` now falls back cleanly when single-argument operation signatures exceed the console width — splitting between argument name and type first and breaking after `(` on long identifier signatures so neither `print(<Client>)` nor `describe_operation()` overflows or leaves `Signature:` alone on a line (#99).
+
 # soapr 1.10.0 (2026-12-04)
 
 ### Features

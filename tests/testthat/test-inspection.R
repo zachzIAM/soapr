@@ -285,8 +285,11 @@ test_that("Client print and describe_operation wrap long signatures with hanging
     local_reproducible_output(width = 80L)
     expect_snapshot(print(svc$client))
     expect_snapshot(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
+    expect_snapshot(svc$client$describe_operation("SetCurrentSettingsStoredAnalytics"))
+    expect_snapshot(svc$client$describe_operation("SetCurrentSettingsKeyValStoredAnalytics"))
 
     cli_lines <- capture.output(print(svc$client))
+    expect_true(all(cli::ansi_nchar(cli_lines) <= 80L))
     ops_hdr <- grep("^  Operations \\(", cli_lines)
     more_line <- grep("^    \\.\\.\\. and ", cli_lines)
     op_block <- cli_lines[seq.int(ops_hdr + 1L, more_line - 1L)]
@@ -304,6 +307,31 @@ test_that("Client print and describe_operation wrap long signatures with hanging
     out_cont <- op_lines[seq.int(out_idx + 1L, arg_idx - 1L)]
     expect_true(length(sig_cont) > 0L && all(grepl("^             [^ ]", sig_cont)))
     expect_true(length(out_cont) > 0L && all(grepl("^          [^ ]", out_cont)))
+
+    # Every BDTI operation fits within width 80 (except single unbreakable tokens) and never orphans Signature:
+    for (op_nm in names(svc$client$port_def$operations)) {
+      all_out <- capture.output(svc$client$describe_operation(op_nm))
+      expect_false(any(grepl("^\\s*Signature:\\s*$", all_out)), info = op_nm)
+      over <- all_out[cli::ansi_nchar(all_out) > 80L]
+      expect_true(all(grepl("^\\s+\\S+$", over)), info = op_nm)
+    }
+
+    # Bounded fallback when op name itself is very wide or tail also overflows
+    huge_row <- soap_cli_row_wrap(
+      "Signature:  ",
+      paste0(strrep("A", 65L), "(arg_one:\u00a0string)")
+    )
+    expect_length(huge_row, 2L)
+    expect_match(huge_row[[1L]], paste0("^  Signature: ", strrep("A", 65L), "\\($"))
+    expect_identical(huge_row[[2L]], paste0(strrep(" ", 15L), "arg_one: string)"))
+
+    huge_both <- soap_cli_row_wrap(
+      "Signature:  ",
+      paste0(strrep("B", 65L), "(", strrep("param", 12L), ":\u00a0", strrep("Type", 10L), ")")
+    )
+    expect_length(huge_both, 3L)
+    expect_identical(huge_both[[2L]], paste0(strrep(" ", 15L), strrep("param", 12L), ":"))
+    expect_identical(huge_both[[3L]], paste0(strrep(" ", 15L), strrep("Type", 10L), ")"))
   })
 
   # At width = 200, multi-arg signatures do not wrap onto continuation lines
@@ -342,8 +370,14 @@ test_that("Client print and describe_operation wrap long signatures with hanging
       stat_cli_out[seq.int(stat_ops_idx, length(stat_cli_out))]
     )
 
-    dyn_op_out <- capture.output(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
-    stat_op_out <- capture.output(stat_cli$describe_operation("SubmitStressTestPortfolioReport"))
-    expect_identical(dyn_op_out, stat_op_out)
+    for (op_nm in c(
+      "SubmitStressTestPortfolioReport",
+      "SetCurrentSettingsStoredAnalytics",
+      "SetCurrentSettingsKeyValStoredAnalytics"
+    )) {
+      dyn_op_out <- capture.output(svc$client$describe_operation(op_nm))
+      stat_op_out <- capture.output(stat_cli$describe_operation(op_nm))
+      expect_identical(dyn_op_out, stat_op_out)
+    }
   })
 })
