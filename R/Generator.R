@@ -549,7 +549,7 @@ Generator <- R6::R6Class(
         soap_abort("{.arg authors} must contain exactly one person with the {.val cre} role (found {n_cre}).")
       }
       cre_email <- entries[[which(has_cre)]]$email
-      if (!soap_is_nonempty_scalar(cre_email)) {
+      if (!is.character(cre_email) || !soap_is_nonempty_scalar(cre_email) || !nzchar(trimws(cre_email))) {
         soap_abort("The {.val cre} author in {.arg authors} must have a non-empty scalar {.field email}.")
       }
       paste(format(authors, style = "R"), collapse = "\n")
@@ -575,10 +575,10 @@ Generator <- R6::R6Class(
       if (is.null(val)) {
         return(NULL)
       }
-      if (!soap_is_nonempty_scalar(val)) {
+      if (!is.character(val) || !soap_is_nonempty_scalar(val) || !nzchar(trimws(val))) {
         soap_abort("{.arg {arg_name}} must be a non-empty character scalar.")
       }
-      trimws(as.character(val))
+      trimws(val)
     },
     apply_description_overrides = function(
       d,

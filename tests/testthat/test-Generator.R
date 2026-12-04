@@ -773,4 +773,25 @@ test_that("Generator supports utils::person() authors, legacy Author/Maintainer,
     "email",
     class = "soapr_error"
   )
+  expect_error(
+    soap_generate(
+      wsdl_path,
+      work_dir,
+      "AuthorsPkg",
+      authors = utils::person("Jane", "Doe", email = "   ", role = "cre"),
+      quiet = TRUE
+    ),
+    "email",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", title = "   ", quiet = TRUE),
+    "non-empty character scalar",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", description = 123, quiet = TRUE),
+    "non-empty character scalar",
+    class = "soapr_error"
+  )
 })
