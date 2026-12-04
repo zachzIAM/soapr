@@ -273,3 +273,77 @@ test_that("Client, Factory, and print.soap_object handle rich schemas, truncatio
   empty_tf <- asNamespace(empty_pkg)$TypeFactory$new()
   expect_match(paste(capture.output(print(empty_tf)), collapse = "\n"), "Types: 0 \\(0 complex, 0 simple, 0 element\\)")
 })
+
+test_that("Client print and describe_operation wrap long signatures with hanging indents across width 80 and 200", {
+  bdti_path <- test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(bdti_path), "BDTInteractive.xml fixture missing")
+
+  svc <- soap_client(bdti_path)
+
+  # Snapshot at reproducible width = 80
+  local({
+    local_reproducible_output(width = 80L)
+    expect_snapshot(print(svc$client))
+    expect_snapshot(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
+
+    cli_lines <- capture.output(print(svc$client))
+    ops_hdr <- grep("^  Operations \\(", cli_lines)
+    more_line <- grep("^    \\.\\.\\. and ", cli_lines)
+    op_block <- cli_lines[seq.int(ops_hdr + 1L, more_line - 1L)]
+    cont_lines <- op_block[!startsWith(op_block, "    - ")]
+    expect_gt(length(cont_lines), 0L)
+    expect_true(all(grepl("^      [^ ]", cont_lines)))
+    expect_false(any(grepl("^\\s+(string|boolean|KeyValue\\[\\]|SortCriteria)\\)?$", op_block)))
+
+    op_lines <- capture.output(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
+    sig_idx <- grep("^  Signature:", op_lines)
+    act_idx <- grep("^  SOAPAction:", op_lines)
+    out_idx <- grep("^  Output:", op_lines)
+    arg_idx <- grep("^  Arguments:", op_lines)
+    sig_cont <- op_lines[seq.int(sig_idx + 1L, act_idx - 1L)]
+    out_cont <- op_lines[seq.int(out_idx + 1L, arg_idx - 1L)]
+    expect_true(length(sig_cont) > 0L && all(grepl("^              [^ ]", sig_cont)))
+    expect_true(length(out_cont) > 0L && all(grepl("^              [^ ]", out_cont)))
+  })
+
+  # At width = 200, multi-arg signatures do not wrap onto continuation lines
+  local({
+    local_reproducible_output(width = 200L)
+    cli_200 <- capture.output(print(svc$client))
+    ops_hdr <- grep("^  Operations \\(", cli_200)
+    more_line <- grep("^    \\.\\.\\. and ", cli_200)
+    op_block <- cli_200[seq.int(ops_hdr + 1L, more_line - 1L)]
+    expect_true(all(startsWith(op_block, "    - ")))
+
+    op_200 <- capture.output(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
+    expect_identical(grep("^  Signature:", op_200) + 1L, grep("^  SOAPAction:", op_200))
+    expect_identical(grep("^  Output:", op_200) + 1L, grep("^  Arguments:", op_200))
+  })
+
+  # Static generated client prints identically to dynamic client at width = 80
+  skip_if_not_installed("pkgload")
+  tmp_root <- tempfile("soapr_wrap_static_")
+  dir.create(tmp_root, recursive = TRUE)
+  on.exit(unlink(tmp_root, recursive = TRUE), add = TRUE)
+
+  pkg_dir <- soap_generate(bdti_path, tmp_root, "bdtiWrapPkg", quiet = TRUE)
+  pkgload::load_all(pkg_dir, quiet = TRUE)
+  on.exit(try(pkgload::unload("bdtiWrapPkg"), silent = TRUE), add = TRUE, after = FALSE)
+  stat_cli <- asNamespace("bdtiWrapPkg")$new_client()
+
+  local({
+    local_reproducible_output(width = 80L)
+    dyn_cli_out <- capture.output(print(svc$client))
+    stat_cli_out <- capture.output(print(stat_cli))
+    dyn_ops_idx <- grep("^  Operations \\(", dyn_cli_out)[[1L]]
+    stat_ops_idx <- grep("^  Operations \\(", stat_cli_out)[[1L]]
+    expect_identical(
+      dyn_cli_out[seq.int(dyn_ops_idx, length(dyn_cli_out))],
+      stat_cli_out[seq.int(stat_ops_idx, length(stat_cli_out))]
+    )
+
+    dyn_op_out <- capture.output(svc$client$describe_operation("SubmitStressTestPortfolioReport"))
+    stat_op_out <- capture.output(stat_cli$describe_operation("SubmitStressTestPortfolioReport"))
+    expect_identical(dyn_op_out, stat_op_out)
+  })
+})

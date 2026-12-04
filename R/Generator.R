@@ -208,14 +208,50 @@ Generator <- R6::R6Class(
     },
 
     #' @description
-    #' Write the README.md file.
+    #' Write the README.md file. If an existing \code{README.md} contains
+    #' \code{<!-- soapr:start -->} and \code{<!-- soapr:end -->} markers, only
+    #' the content between those markers is updated; if an existing
+    #' \code{README.md} lacks both markers, it is left untouched.
     #' @param path The package directory path.
     #' @param name The package name.
     write_readme = function(path, name) {
+      readme_path <- file.path(path, "README.md")
       view <- private$get_readme_view_model(name)
       template <- private$read_template("README.mustache")
-      readme <- whisker::whisker.render(template, view)
-      writeLines(readme, file.path(path, "README.md"))
+      rendered <- whisker::whisker.render(template, view)
+      rendered_lines <- strsplit(rendered, "\n", fixed = TRUE)[[1L]]
+
+      if (!file.exists(readme_path)) {
+        writeLines(rendered_lines, readme_path)
+        return(invisible(readme_path))
+      }
+
+      existing_lines <- readLines(readme_path, warn = FALSE)
+      start_idx <- which(trimws(existing_lines) == "<!-- soapr:start -->")
+      end_idx <- which(trimws(existing_lines) == "<!-- soapr:end -->")
+
+      if (length(start_idx) != 1L || length(end_idx) != 1L || start_idx >= end_idx) {
+        cli::cli_alert_info(
+          paste0(
+            "Skipped updating {.file README.md} (missing {.code <!-- soapr:start -->} / ",
+            "{.code <!-- soapr:end -->} markers). Add both markers to opt in to automatic regeneration."
+          )
+        )
+        return(invisible(readme_path))
+      }
+
+      gen_start <- which(trimws(rendered_lines) == "<!-- soapr:start -->")[[1L]]
+      gen_end <- which(trimws(rendered_lines) == "<!-- soapr:end -->")[[1L]]
+      gen_block <- rendered_lines[seq.int(gen_start, gen_end)]
+
+      before <- if (start_idx > 1L) existing_lines[seq_len(start_idx - 1L)] else character(0)
+      after <- if (end_idx < length(existing_lines)) {
+        existing_lines[seq.int(end_idx + 1L, length(existing_lines))]
+      } else {
+        character(0)
+      }
+      writeLines(c(before, gen_block, after), readme_path)
+      invisible(readme_path)
     },
 
     #' @description
@@ -354,9 +390,39 @@ Generator <- R6::R6Class(
       readLines(path, warn = FALSE)
     },
     get_readme_view_model = function(package_name) {
+      services <- self$wsdl$get_services()
+      endpoints <- character(0)
+      for (svc in services) {
+        for (port in svc$ports) {
+          loc <- port$location
+          if (soap_is_nonempty_scalar(loc)) {
+            endpoints <- c(endpoints, trimws(as.character(loc)))
+          }
+        }
+      }
+      endpoints <- unique(endpoints)
+
+      src <- self$wsdl$source
+      wsdl_url <- if (soap_is_nonempty_scalar(src) && grepl("^https?://", trimws(src), ignore.case = TRUE)) {
+        trimws(src)
+      } else {
+        NULL
+      }
+
+      tns <- self$wsdl$get_target_namespace()
+      target_ns <- if (soap_is_nonempty_scalar(tns)) trimws(as.character(tns)) else NULL
+
+      ops <- sort(names(private$collect_all_operations()))
+
       list(
         package_name = package_name,
-        package_title = paste("SOAP Client for", package_name)
+        package_title = paste("SOAP Client for", package_name),
+        endpoints = endpoints,
+        wsdl_url = wsdl_url,
+        target_namespace = target_ns,
+        has_service_info = length(endpoints) > 0L || !is.null(wsdl_url) || !is.null(target_ns),
+        operations = ops,
+        has_operations = length(ops) > 0L
       )
     },
     get_types_view_model = function() {

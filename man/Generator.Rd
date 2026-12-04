@@ -180,7 +180,10 @@ Write the DESCRIPTION file.
 \if{html}{\out{<a id="method-Generator-write_readme"></a>}}
 \if{latex}{\out{\hypertarget{method-Generator-write_readme}{}}}
 \subsection{Method \code{write_readme()}}{
-Write the README.md file.
+Write the README.md file. If an existing \code{README.md} contains
+\code{<!-- soapr:start -->} and \code{<!-- soapr:end -->} markers, only
+the content between those markers is updated; if an existing
+\code{README.md} lacks both markers, it is left untouched.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Generator$write_readme(path, name)}\if{html}{\out{</div>}}
 }

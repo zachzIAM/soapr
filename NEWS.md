@@ -1,3 +1,10 @@
+# soapr (development version)
+
+### Bug Fixes
+- Generated package `README.md` files now populate endpoint URLs, optional HTTP(S) WSDL source URLs, target namespaces, and sorted operations inside `<!-- soapr:start -->` / `<!-- soapr:end -->` markers so regeneration preserves user edits outside the markers (or skips with an info message if markers were removed), and omit `build_vignettes = TRUE` from installation instructions.
+- `print(<Client>)`, `describe_operation()`, and `describe_type()` now wrap long lines and operation signatures with hanging indents and keep `"arg: type"` pairs together across line breaks.
+- Generated `R/detached_docs.R` now aligns every `@param` roxygen line at column 0 without spurious 4-space indentation.
+
 # soapr 1.9.1 (2026-12-02)
 
 ### Bug Fixes
