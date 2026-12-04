@@ -32,7 +32,8 @@
           - SetCurrentPortfolio(PortfolioName: string, PortfolioOwner: string)
           - CheckRequestStatus(RequestId: string)
           - SetCurrentSettings(CurrentSettings: CurrentSettings)
-          - SetCurrentSettingsStoredAnalytics(CurrentSettingsStoredAnalytics: CurrentSettingsStoredAnalytics)
+          - SetCurrentSettingsStoredAnalytics(CurrentSettingsStoredAnalytics:
+            CurrentSettingsStoredAnalytics)
           - GetCurrentSettings(InclSessionOverride: boolean)
           ... and 32 more (use $describe_operation(name) to inspect)
 
@@ -52,4 +53,34 @@
           - Column: Column[]
           - Scenarios: NameOwner[]
           - ReportSettings: KeyValue[]
+
+---
+
+    Code
+      svc$client$describe_operation("SetCurrentSettingsStoredAnalytics")
+    Output
+      <Operation: SetCurrentSettingsStoredAnalytics>
+        Signature: SetCurrentSettingsStoredAnalytics(CurrentSettingsStoredAnalytics:
+                   CurrentSettingsStoredAnalytics)
+        SOAPAction: (none)
+        Input: SetCurrentSettingsStoredAnalyticsInputMessage
+        Output: SetCurrentSettingsStoredAnalyticsOutputMessage
+                ({http://barra.com/cp/bdti}SetCurrentSettingsStoredAnalyticsResponse)
+        Arguments:
+          - CurrentSettingsStoredAnalytics: CurrentSettingsStoredAnalytics
+
+---
+
+    Code
+      svc$client$describe_operation("SetCurrentSettingsKeyValStoredAnalytics")
+    Output
+      <Operation: SetCurrentSettingsKeyValStoredAnalytics>
+        Signature: SetCurrentSettingsKeyValStoredAnalytics(
+                     CurrentSettingsStoredAnalytics: KeyValue[])
+        SOAPAction: (none)
+        Input: SetCurrentSettingsKeyValStoredAnalyticsInputMessage
+        Output: SetCurrentSettingsKeyValStoredAnalyticsOutputMessage
+                ({http://barra.com/cp/bdti}SetCurrentSettingsKeyValStoredAnalyticsResponse)
+        Arguments:
+          - CurrentSettingsStoredAnalytics: KeyValue[]
 

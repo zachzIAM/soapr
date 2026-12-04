@@ -75,6 +75,49 @@ soap_format_op_signature <- function(op_name, op_def, schema, nbsp = FALSE) {
   sprintf("%s(%s)", op_name, paste(parts, collapse = ", "))
 }
 
+soap_wrap_line <- function(line, avail, eff_exdent) {
+  too_wide <- function(lines) any(cli::ansi_nchar(lines) > avail)
+
+  wrapped <- as.character(cli::ansi_strwrap(line, width = avail, exdent = eff_exdent))
+  if (!too_wide(wrapped)) {
+    return(wrapped)
+  }
+
+  line_sp <- gsub("\u00a0", " ", line, fixed = TRUE)
+  wrapped_sp <- as.character(cli::ansi_strwrap(line_sp, width = avail, exdent = eff_exdent))
+  sig_alone <- length(wrapped_sp) >= 2L &&
+    grepl("^Signature:$", trimws(cli::ansi_strip(wrapped_sp[[1L]])))
+  if (!too_wide(wrapped_sp) && !sig_alone) {
+    return(wrapped_sp)
+  }
+
+  m <- regexpr("[[:alnum:]_][(]", line)
+  if (m[[1L]] < 1L) {
+    return(wrapped_sp)
+  }
+  split_pos <- m[[1L]] + 1L
+  tail_part <- substr(line, split_pos + 1L, nchar(line))
+  if (!nzchar(tail_part) || identical(tail_part, ")")) {
+    return(wrapped_sp)
+  }
+
+  head_part <- substr(line, 1L, split_pos)
+  head_wrapped <- as.character(
+    cli::ansi_strwrap(head_part, width = max(avail, cli::ansi_nchar(head_part) + 1L))
+  )
+  cont_exdent <- min(eff_exdent + 2L, max(0L, avail - 10L))
+  tail_wrapped <- as.character(
+    cli::ansi_strwrap(tail_part, width = avail, indent = cont_exdent, exdent = cont_exdent)
+  )
+  if (too_wide(tail_wrapped)) {
+    tail_sp <- gsub("\u00a0", " ", tail_part, fixed = TRUE)
+    tail_wrapped <- as.character(
+      cli::ansi_strwrap(tail_sp, width = avail, indent = cont_exdent, exdent = cont_exdent)
+    )
+  }
+  c(head_wrapped, tail_wrapped)
+}
+
 soap_cli_wrap <- function(text, indent = 0L, exdent = 0L) {
   if (length(text) == 0L) {
     return(character(0))
@@ -84,8 +127,8 @@ soap_cli_wrap <- function(text, indent = 0L, exdent = 0L) {
   prefix <- strrep(" ", as.integer(indent))
   out <- character(0)
   for (line in text) {
-    wrapped <- cli::ansi_strwrap(line, width = avail, exdent = eff_exdent)
-    wrapped <- gsub("\u00a0", " ", as.character(wrapped), fixed = TRUE)
+    wrapped <- soap_wrap_line(line, avail = avail, eff_exdent = eff_exdent)
+    wrapped <- gsub("\u00a0", " ", wrapped, fixed = TRUE)
     out <- c(out, paste0(prefix, wrapped))
   }
   out
