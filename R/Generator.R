@@ -63,16 +63,43 @@ Generator <- R6::R6Class(
     #' Generate the R package.
     #' @param path The output directory path.
     #' @param package_name The name of the package to generate.
-    #' @param author The package author name for DESCRIPTION.
-    #' @param email The package maintainer email for DESCRIPTION.
-    #' @param license_holder The copyright holder name for LICENSE.
+    #' @param author Optional author given/full name shorthand for \code{Authors@R}
+    #'   when creating a single \code{c("aut", "cre")} person (default \code{NULL},
+    #'   using \code{"Package Author"} on initial generation and preserving existing
+    #'   author metadata on regeneration). Cannot be combined with \code{authors}.
+    #' @param email Optional maintainer email paired with \code{author} (default
+    #'   \code{NULL}, using \code{"author@example.com"} on initial generation and
+    #'   preserving existing author metadata on regeneration). Cannot be combined
+    #'   with \code{authors}.
+    #' @param license_holder Optional copyright holder name for \code{LICENSE}
+    #'   (default \code{NULL}, using \code{paste(package_name, "authors")} on
+    #'   initial generation and preserving any existing \code{LICENSE} decision on
+    #'   regeneration).
+    #' @param version Optional package version string or
+    #'   \code{\link[base]{package_version}} (default \code{NULL}, using
+    #'   \code{"0.1.0"} on initial generation and preserving existing \code{Version}
+    #'   on regeneration).
+    #' @param title Optional package title (default \code{NULL}, using
+    #'   \code{paste("SOAP Client for", package_name)} on initial generation and
+    #'   preserving existing \code{Title} on regeneration).
+    #' @param description Optional package description text (default \code{NULL},
+    #'   using \code{"Auto-generated SOAP client."} on initial generation and
+    #'   preserving existing \code{Description} on regeneration).
+    #' @param authors Optional \code{\link[utils]{person}} object (supporting
+    #'   given/family names, multiple authors, roles, and ORCID comments) to write
+    #'   into \code{Authors@R}; must contain exactly one \code{"cre"} entry with a
+    #'   non-empty email. Cannot be combined with \code{author} or \code{email}.
     #' @param quiet Logical; if \code{TRUE}, suppress progress messages during package generation.
     generate_package = function(
       path,
       package_name,
-      author = "Package Author",
-      email = "author@example.com",
-      license_holder = paste(package_name, "authors"),
+      author = NULL,
+      email = NULL,
+      license_holder = NULL,
+      version = NULL,
+      title = NULL,
+      description = NULL,
+      authors = NULL,
       quiet = FALSE
     ) {
       if (!is.logical(quiet) || length(quiet) != 1L || is.na(quiet)) {
@@ -86,6 +113,8 @@ Generator <- R6::R6Class(
       if (!dir.exists(file.path(pkg_path, "R"))) {
         dir.create(file.path(pkg_path, "R"), recursive = TRUE)
       }
+
+      is_regeneration <- file.exists(file.path(pkg_path, "DESCRIPTION"))
 
       if (!quiet) {
         services <- self$wsdl$get_services()
@@ -101,14 +130,28 @@ Generator <- R6::R6Class(
         )
       }
 
-      # Create DESCRIPTION
-      self$write_description(pkg_path, package_name, author = author, email = email)
+      # Create or merge DESCRIPTION
+      self$write_description(
+        pkg_path,
+        package_name,
+        author = author,
+        email = email,
+        version = version,
+        title = title,
+        description = description,
+        authors = authors
+      )
 
       # Create README.md
       self$write_readme(pkg_path, package_name)
 
-      # Create License
-      private$write_license(pkg_path, package_name, license_holder = license_holder)
+      # Create or preserve LICENSE
+      private$write_license(
+        pkg_path,
+        package_name,
+        license_holder = license_holder,
+        preserve_if_missing = is_regeneration
+      )
 
       # Create R/utils.R (helper functions)
       self$write_utils(pkg_path)
@@ -189,22 +232,112 @@ Generator <- R6::R6Class(
     },
 
     #' @description
-    #' Write the DESCRIPTION file.
+    #' Write or merge the \code{DESCRIPTION} file. When \code{DESCRIPTION} already
+    #' exists, maintainer-owned fields (such as \code{Version}, \code{Title},
+    #' \code{Description}, \code{Authors@R}, \code{License}, \code{Suggests},
+    #' \code{VignetteBuilder}, extra \code{Imports}, and version constraints) are
+    #' preserved unless explicitly overridden by non-\code{NULL} arguments.
     #' @param path The package directory path.
     #' @param name The package name.
-    #' @param author The package author name.
-    #' @param email The package maintainer email.
-    write_description = function(path, name, author = "Package Author", email = "author@example.com") {
-      safe_author <- private$normalize_metadata_value(author, "Package Author", escape_quotes = TRUE)
-      safe_email <- private$normalize_metadata_value(email, "author@example.com", escape_quotes = TRUE)
-      view <- list(
-        package_name = name,
-        author = safe_author,
-        email = safe_email
+    #' @param author Optional author name shorthand paired with \code{email}.
+    #' @param email Optional maintainer email paired with \code{author}.
+    #' @param version Optional package version string or
+    #'   \code{\link[base]{package_version}}.
+    #' @param title Optional package title.
+    #' @param description Optional package description.
+    #' @param authors Optional \code{\link[utils]{person}} object.
+    write_description = function(
+      path,
+      name,
+      author = NULL,
+      email = NULL,
+      version = NULL,
+      title = NULL,
+      description = NULL,
+      authors = NULL
+    ) {
+      if (!is.null(authors) && (!is.null(author) || !is.null(email))) {
+        soap_abort("Cannot specify {.arg authors} together with {.arg author} or {.arg email}.")
+      }
+
+      authors_r <- if (!is.null(authors)) private$format_authors_r(authors) else NULL
+      ver_str <- private$validate_version_value(version)
+      title_str <- private$validate_text_metadata(title, "title")
+      desc_str <- private$validate_text_metadata(description, "description")
+      norm_author <- private$normalize_metadata_value(author, NULL, escape_quotes = TRUE)
+      norm_email <- private$normalize_metadata_value(email, NULL, escape_quotes = TRUE)
+      soapr_ver <- as.character(utils::packageVersion("soapr"))
+      desc_path <- file.path(path, "DESCRIPTION")
+
+      if (!file.exists(desc_path)) {
+        view <- list(
+          package_name = name,
+          author = norm_author %||% "Package Author",
+          email = norm_email %||% "author@example.com",
+          soapr_version = soapr_ver
+        )
+        template <- private$read_template("DESCRIPTION.mustache")
+        content <- whisker::whisker.render(template, view)
+
+        if (!is.null(ver_str) || !is.null(title_str) || !is.null(desc_str) || !is.null(authors_r)) {
+          d <- desc::desc(text = content)
+          private$apply_description_overrides(
+            d,
+            version = ver_str,
+            title = title_str,
+            description = desc_str,
+            authors_r = authors_r
+          )
+          d$write(file = desc_path)
+        } else {
+          writeLines(content, desc_path)
+        }
+        return(invisible(desc_path))
+      }
+
+      if (xor(is.null(norm_author), is.null(norm_email))) {
+        soap_abort(
+          paste0(
+            "On regeneration, {.arg author} and {.arg email} must both be supplied together ",
+            "(or use {.arg authors} with {.fn utils::person})."
+          )
+        )
+      }
+
+      d <- desc::desc(file = desc_path)
+      existing_pkg <- unname(d$get_field("Package", default = NA_character_))
+      if (is.na(existing_pkg) || !identical(existing_pkg, name)) {
+        soap_abort(
+          paste0(
+            "Existing {.file DESCRIPTION} at {.path {desc_path}} belongs to ",
+            "package {.pkg {existing_pkg}}, not {.pkg {name}}."
+          )
+        )
+      }
+
+      deps <- d$get_deps()
+      present_deps <- deps$package[deps$type %in% c("Imports", "Depends")]
+      for (dep_pkg in setdiff(c("cli", "httr2", "xml2", "R6", "bit64"), present_deps)) {
+        d$set_dep(dep_pkg, type = "Imports")
+      }
+      d$set("Encoding", "UTF-8")
+      d$set("Roxygen", "list(markdown = TRUE)")
+      d$set("Config/soapr/version", soapr_ver)
+
+      inline_person_r <- if (!is.null(norm_author) && !is.null(norm_email)) {
+        sprintf('person("%s", email = "%s", role = c("aut", "cre"))', norm_author, norm_email)
+      } else {
+        NULL
+      }
+      private$apply_description_overrides(
+        d,
+        version = ver_str,
+        title = title_str,
+        description = desc_str,
+        authors_r = authors_r %||% inline_person_r
       )
-      template <- private$read_template("DESCRIPTION.mustache")
-      content <- whisker::whisker.render(template, view)
-      writeLines(content, file.path(path, "DESCRIPTION"))
+      d$write(file = desc_path)
+      invisible(desc_path)
     },
 
     #' @description
@@ -359,6 +492,9 @@ Generator <- R6::R6Class(
       } else {
         as.character(val)
       }
+      if (is.null(normalized)) {
+        return(NULL)
+      }
       if (escape_quotes) {
         normalized <- gsub("\\\\", "\\\\\\\\", normalized)
         normalized <- gsub('"', '\\\\"', normalized)
@@ -374,16 +510,96 @@ Generator <- R6::R6Class(
     resolve_input_element = function(op_def, fallback_name) {
       gen_resolve_input_element(op_def, fallback_name)
     },
-    write_license = function(path, package_name, license_holder = paste(package_name, "authors")) {
+    write_license = function(path, package_name, license_holder = NULL, preserve_if_missing = NULL) {
+      lic_path <- file.path(path, "LICENSE")
+      holder <- private$normalize_metadata_value(license_holder, NULL)
+      if (is.null(holder)) {
+        if (file.exists(lic_path)) {
+          return(invisible(lic_path))
+        }
+        skip_missing <- if (is.null(preserve_if_missing)) {
+          file.exists(file.path(path, "DESCRIPTION"))
+        } else {
+          isTRUE(preserve_if_missing)
+        }
+        if (skip_missing) {
+          return(invisible(lic_path))
+        }
+        holder <- paste(private$normalize_metadata_value(package_name, "package"), "authors")
+      }
+
       year <- format(Sys.Date(), "%Y")
-      holder <- private$normalize_metadata_value(license_holder, paste(package_name, "authors"))
       writeLines(
         c(
           paste("YEAR:", year),
           paste("COPYRIGHT HOLDER:", holder)
         ),
-        file.path(path, "LICENSE")
+        lic_path
       )
+      invisible(lic_path)
+    },
+    format_authors_r = function(authors) {
+      if (!inherits(authors, "person") || length(authors) < 1L) {
+        soap_abort("{.arg authors} must be a non-empty {.cls person} object created with {.fn utils::person}.")
+      }
+      entries <- unclass(authors)
+      has_cre <- vapply(entries, function(entry) "cre" %in% entry$role, logical(1L))
+      n_cre <- sum(has_cre)
+      if (n_cre != 1L) {
+        soap_abort("{.arg authors} must contain exactly one person with the {.val cre} role (found {n_cre}).")
+      }
+      cre_email <- entries[[which(has_cre)]]$email
+      if (!is.character(cre_email) || !soap_is_nonempty_scalar(cre_email) || !nzchar(trimws(cre_email))) {
+        soap_abort("The {.val cre} author in {.arg authors} must have a non-empty scalar {.field email}.")
+      }
+      paste(format(authors, style = "R"), collapse = "\n")
+    },
+    validate_version_value = function(version) {
+      if (is.null(version)) {
+        return(NULL)
+      }
+      if (inherits(version, "package_version")) {
+        version <- as.character(version)
+      }
+      if (!soap_is_nonempty_scalar(version)) {
+        soap_abort("{.arg version} must be a non-empty character scalar or {.cls package_version}.")
+      }
+      ver_str <- trimws(as.character(version))
+      parsed <- tryCatch(package_version(ver_str), error = function(e) NULL)
+      if (is.null(parsed)) {
+        soap_abort("Invalid {.arg version} {.val {ver_str}}: expected a valid package version (e.g., {.val 1.0.0}).")
+      }
+      ver_str
+    },
+    validate_text_metadata = function(val, arg_name) {
+      if (is.null(val)) {
+        return(NULL)
+      }
+      if (!is.character(val) || !soap_is_nonempty_scalar(val) || !nzchar(trimws(val))) {
+        soap_abort("{.arg {arg_name}} must be a non-empty character scalar.")
+      }
+      trimws(val)
+    },
+    apply_description_overrides = function(
+      d,
+      version = NULL,
+      title = NULL,
+      description = NULL,
+      authors_r = NULL
+    ) {
+      if (!is.null(version)) {
+        d$set("Version", version)
+      }
+      if (!is.null(title)) {
+        d$set("Title", title)
+      }
+      if (!is.null(description)) {
+        d$set("Description", description)
+      }
+      if (!is.null(authors_r)) {
+        d$set("Authors@R", authors_r)
+        d$del(c("Author", "Maintainer"))
+      }
     },
     read_template = function(...) {
       path <- do.call(system.file, c(list("templates", ...), list(package = "soapr")))
@@ -457,7 +673,8 @@ Generator <- R6::R6Class(
 #'   (\code{schema_loader}, \code{config}, \code{fetcher}, \code{cache_dir},
 #'   \code{cache_ttl}, \code{force_refresh}, \code{verbose}) and/or
 #'   \code{Generator$generate_package()} (\code{author}, \code{email},
-#'   \code{license_holder}, \code{quiet}).
+#'   \code{license_holder}, \code{version}, \code{title}, \code{description},
+#'   \code{authors}, \code{quiet}).
 #' @return Invisibly returns the generated package directory path.
 #' @export
 soap_generate <- function(wsdl, path, package_name, ...) {
@@ -465,7 +682,9 @@ soap_generate <- function(wsdl, path, package_name, ...) {
   parser_arg_names <- c(
     "schema_loader", "config", "fetcher", "cache_dir", "cache_ttl", "force_refresh", "verbose"
   )
-  gen_arg_names <- c("author", "email", "license_holder", "quiet")
+  gen_arg_names <- c(
+    "author", "email", "license_holder", "version", "title", "description", "authors", "quiet"
+  )
 
   if (length(dots) > 0L) {
     dot_names <- names(dots)

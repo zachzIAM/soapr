@@ -5,6 +5,9 @@
 
 # soapr (development version)
 
+### Features
+- `Generator$generate_package()` and `soap_generate()` now merge into an existing `DESCRIPTION` via `desc` (preserving maintainer-owned fields such as `Version`, `Title`, `Description`, `Authors@R`, `License`, `Suggests`, `VignetteBuilder`, extra `Imports`, and version constraints) and preserve `LICENSE` unless overridden explicitly, record `Config/soapr/version`, accept optional `version`, `title`, `description`, and `authors` (`utils::person()`) arguments, and omit the hard-coded `RoxygenNote` from `DESCRIPTION.mustache` (#93).
+
 ### Bug Fixes
 - Generated package `README.md` files now populate endpoint URLs, optional HTTP(S) WSDL source URLs, target namespaces, and sorted operations inside `<!-- soapr:start -->` / `<!-- soapr:end -->` markers so regeneration preserves user edits outside the markers (or skips with an info message if markers were removed), and omit `build_vignettes = TRUE` from installation instructions.
 - `print(<Client>)`, `describe_operation()`, and `describe_type()` now wrap long lines and operation signatures with hanging indents and keep `"arg: type"` pairs together across line breaks.

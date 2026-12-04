@@ -3,6 +3,7 @@
 
 ## usethis namespace: start
 #' @importFrom R6 R6Class
+#' @importFrom desc desc
 #' @importFrom httr2 req_perform
 #' @importFrom purrr `%||%`
 #' @importFrom roxygen2 roxygenise
