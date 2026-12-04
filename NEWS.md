@@ -1,3 +1,8 @@
+# soapr 1.10.1 (2026-12-04)
+
+### Bug Fixes
+- wrap single-argument operation signatures cleanly on narrow consoles (#100) (5da818a)
+
 # soapr (development version)
 
 ### Bug Fixes
