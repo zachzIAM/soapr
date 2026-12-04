@@ -129,6 +129,7 @@ gen_process_operation_args <- function(op_name, op_def, types) {
     return(list(
       args = args_str,
       args_init = "list()",
+      param_docs = param_docs,
       param_docs_str = param_docs_str,
       validation_code = if (length(validations) > 0) {
         paste(validations, collapse = "\n      ")
@@ -144,11 +145,13 @@ gen_process_operation_args <- function(op_name, op_def, types) {
     arg_name <- op_type$name
     r_arg_name <- gen_quote_r_ident(arg_name)
     doc_text <- op_type$documentation %||% paste(arg_name)
+    param_doc <- sprintf("%s %s", arg_name, doc_text)
 
     return(list(
       args = sprintf("%s = NA", r_arg_name),
       args_init = "list()",
-      param_docs_str = sprintf("#' @param %s %s", arg_name, doc_text),
+      param_docs = param_doc,
+      param_docs_str = sprintf("#' @param %s", param_doc),
       validation_code = NULL,
       arg_assignments = sprintf("args[['%s']] <- %s", gen_escape_r_string(arg_name), r_arg_name),
       arg_validations = NULL
@@ -158,6 +161,7 @@ gen_process_operation_args <- function(op_name, op_def, types) {
   list(
     args = "...",
     args_init = "list(...)",
+    param_docs = "... Additional arguments.",
     param_docs_str = "#' @param ... Additional arguments.",
     validation_code = NULL,
     arg_assignments = NULL,
@@ -178,7 +182,7 @@ gen_detached_docs_vm <- function(wsdl) {
       name = name,
       title = doc,
       usage_doc = usage_doc,
-      param_docs_str = args_info$param_docs_str,
+      param_docs = args_info$param_docs,
       alias = name
     )
   })

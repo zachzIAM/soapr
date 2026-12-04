@@ -413,3 +413,142 @@ test_that("Generator stores schema and service metadata in R/sysdata.rda without
   expect_identical(client$service_name, "CountryInfoService")
   expect_true(length(client$port_def$operations) > 15L)
 })
+
+test_that("Generated README populates service metadata, respects regeneration markers, and omits build_vignettes", {
+  bdti_path <- test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(bdti_path), "BDTInteractive.xml fixture missing")
+
+  work_dir <- tempfile("soapr_readme_94_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  gen <- Generator$new(WSDLParser$new(bdti_path))
+  pkg_dir <- file.path(work_dir, "bdtiReadmePkg")
+  dir.create(file.path(pkg_dir, "R"), recursive = TRUE)
+  gen$write_readme(pkg_dir, "bdtiReadmePkg")
+
+  readme_path <- file.path(pkg_dir, "README.md")
+  readme_lines <- readLines(readme_path, warn = FALSE)
+  readme_txt <- paste(readme_lines, collapse = "\n")
+
+  expect_match(readme_txt, "https://www\\.barraone\\.com:443/bdti/BDTInteractive")
+  expect_match(readme_txt, "http://barra\\.com/cp/bdti")
+  expect_false(grepl("(^|[^`])``([^`]|$)", readme_txt))
+  expect_false(grepl("{{", readme_txt, fixed = TRUE))
+  expect_false(grepl("build_vignettes", readme_txt, fixed = TRUE))
+  expect_false(grepl("BDTInteractive\\.xml", readme_txt))
+  expect_false(grepl("WSDL Location", readme_txt))
+
+  start_i <- which(readme_lines == "<!-- soapr:start -->")
+  end_i <- which(readme_lines == "<!-- soapr:end -->")
+  expect_length(start_i, 1L)
+  expect_length(end_i, 1L)
+  expect_lt(start_i, end_i)
+
+  block_lines <- readme_lines[seq.int(start_i, end_i)]
+  op_bullets <- grep("^- `[^`]+`$", block_lines, value = TRUE)
+  op_names <- sub("^- `([^`]+)`$", "\\1", op_bullets)
+  expect_length(op_names, 52L)
+  expect_identical(op_names, sort(op_names))
+
+  # Remote http(s) WSDL URL is included cleanly
+  remote_xml <- paste(readLines(bdti_path, warn = FALSE), collapse = "\n")
+  remote_parser <- WSDLParser$new(
+    "https://example.com/services/bdti.wsdl",
+    fetcher = function(req) {
+      httr2::response(
+        status_code = 200L,
+        url = req$url,
+        headers = list("Content-Type" = "text/xml"),
+        body = charToRaw(remote_xml)
+      )
+    }
+  )
+  remote_dir <- file.path(work_dir, "remotePkg")
+  dir.create(remote_dir, recursive = TRUE)
+  Generator$new(remote_parser)$write_readme(remote_dir, "remotePkg")
+  remote_txt <- paste(readLines(file.path(remote_dir, "README.md"), warn = FALSE), collapse = "\n")
+  expect_match(remote_txt, "- \\*\\*WSDL\\*\\*: `https://example\\.com/services/bdti\\.wsdl`")
+
+  # Regeneration with markers preserves outer content byte-for-byte & refreshes block
+  custom_before <- c("# Custom Title", "", "User intro stays here.", "")
+  custom_after <- c("", "## Custom Install", "Keep this exact footer.", "Line 2.")
+  writeLines(c(custom_before, block_lines, custom_after), readme_path)
+
+  # Remove Logout from portType + binding using xml2 cleanly
+  doc <- xml2::read_xml(bdti_path)
+  for (n in xml2::xml_find_all(doc, ".//*[@name='Logout']")) {
+    xml2::xml_remove(n)
+  }
+  reduced_wsdl <- file.path(work_dir, "bdti_reduced.wsdl")
+  xml2::write_xml(doc, reduced_wsdl)
+  Generator$new(WSDLParser$new(reduced_wsdl))$write_readme(pkg_dir, "bdtiReadmePkg")
+
+  regen_lines <- readLines(readme_path, warn = FALSE)
+  new_start <- which(regen_lines == "<!-- soapr:start -->")
+  new_end <- which(regen_lines == "<!-- soapr:end -->")
+  expect_identical(regen_lines[seq_len(new_start - 1L)], custom_before)
+  expect_identical(regen_lines[seq.int(new_end + 1L, length(regen_lines))], custom_after)
+  new_ops <- sub("^- `([^`]+)`$", "\\1", grep("^- `[^`]+`$", regen_lines, value = TRUE))
+  expect_false("Logout" %in% new_ops)
+  expect_length(new_ops, 51L)
+
+  # Regeneration without markers skips update and emits info alert
+  no_marker_lines <- c("# Hand-written README", "", "Do not overwrite.")
+  writeLines(no_marker_lines, readme_path)
+  expect_message(gen$write_readme(pkg_dir, "bdtiReadmePkg"), "Skipped updating")
+  expect_identical(readLines(readme_path, warn = FALSE), no_marker_lines)
+})
+
+test_that("Generated detached_docs.R aligns @param lines at column 0 including 0-arg and ... ops", {
+  bdti_path <- test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(bdti_path), "BDTInteractive.xml fixture missing")
+
+  work_dir <- tempfile("soapr_dd_96_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  pkg_dir <- soap_generate(bdti_path, work_dir, "bdtiDocsPkg", quiet = TRUE)
+  dd_lines <- readLines(file.path(pkg_dir, "R", "detached_docs.R"), warn = FALSE)
+  expect_false(any(grepl("^[[:space:]]+#'", dd_lines)))
+  expect_true(any(dd_lines == "#' @param Client Client"))
+  expect_true(any(dd_lines == "#' @param Password Password"))
+
+  # Zero-arg complex op + untyped (...) op render clean unindented roxygen and valid Rd
+  inline_wsdl <- paste0(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ',
+    'xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" ',
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" ',
+    'xmlns:tns="urn:test:dd" targetNamespace="urn:test:dd">',
+    '<types><xsd:schema targetNamespace="urn:test:dd">',
+    '<xsd:element name="NoArgs"><xsd:complexType><xsd:sequence/></xsd:complexType></xsd:element>',
+    '<xsd:element name="NoArgsResponse"><xsd:complexType><xsd:sequence>',
+    '<xsd:element name="Ok" type="xsd:boolean"/></xsd:sequence></xsd:complexType></xsd:element>',
+    "</xsd:schema></types>",
+    '<message name="NoArgsIn"><part name="parameters" element="tns:NoArgs"/></message>',
+    '<message name="NoArgsOut"><part name="parameters" element="tns:NoArgsResponse"/></message>',
+    '<message name="RawIn"/>',
+    '<message name="RawOut"><part name="out" type="xsd:string"/></message>',
+    '<portType name="PT">',
+    '<operation name="NoArgs"><input message="tns:NoArgsIn"/><output message="tns:NoArgsOut"/></operation>',
+    '<operation name="RawOp"><input message="tns:RawIn"/><output message="tns:RawOut"/></operation>',
+    "</portType>",
+    '<binding name="B" type="tns:PT">',
+    '<soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+    '<operation name="NoArgs"><soap:operation soapAction="urn:NoArgs"/></operation>',
+    '<operation name="RawOp"><soap:operation soapAction="urn:RawOp"/></operation>',
+    "</binding>",
+    '<service name="S"><port name="P" binding="tns:B">',
+    '<soap:address location="http://example.com/dd"/></port></service></definitions>'
+  )
+  inline_wsdl_path <- file.path(work_dir, "dd.wsdl")
+  writeLines(inline_wsdl, inline_wsdl_path)
+
+  inline_dir <- soap_generate(inline_wsdl_path, work_dir, "ddEdgePkg", quiet = TRUE)
+  inline_dd <- readLines(file.path(inline_dir, "R", "detached_docs.R"), warn = FALSE)
+  expect_false(any(grepl("^[[:space:]]+#'", inline_dd)))
+  expect_true(any(inline_dd == "#' @param ... Additional arguments."))
+  expect_true(file.exists(file.path(inline_dir, "man", "NoArgs.Rd")))
+  expect_true(file.exists(file.path(inline_dir, "man", "RawOp.Rd")))
+})
