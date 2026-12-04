@@ -104,9 +104,13 @@ Generate the R package.
 \if{html}{\out{<div class="r">}}\preformatted{Generator$generate_package(
   path,
   package_name,
-  author = "Package Author",
-  email = "author@example.com",
-  license_holder = paste(package_name, "authors"),
+  author = NULL,
+  email = NULL,
+  license_holder = NULL,
+  version = NULL,
+  title = NULL,
+  description = NULL,
+  authors = NULL,
   quiet = FALSE
 )}\if{html}{\out{</div>}}
 }
@@ -118,11 +122,38 @@ Generate the R package.
 
 \item{\code{package_name}}{The name of the package to generate.}
 
-\item{\code{author}}{The package author name for DESCRIPTION.}
+\item{\code{author}}{Optional author given/full name shorthand for \code{Authors@R}
+when creating a single \code{c("aut", "cre")} person (default \code{NULL},
+using \code{"Package Author"} on initial generation and preserving existing
+author metadata on regeneration). Cannot be combined with \code{authors}.}
 
-\item{\code{email}}{The package maintainer email for DESCRIPTION.}
+\item{\code{email}}{Optional maintainer email paired with \code{author} (default
+\code{NULL}, using \code{"author@example.com"} on initial generation and
+preserving existing author metadata on regeneration). Cannot be combined
+with \code{authors}.}
 
-\item{\code{license_holder}}{The copyright holder name for LICENSE.}
+\item{\code{license_holder}}{Optional copyright holder name for \code{LICENSE}
+(default \code{NULL}, using \code{paste(package_name, "authors")} on
+initial generation and preserving any existing \code{LICENSE} decision on
+regeneration).}
+
+\item{\code{version}}{Optional package version string or
+\code{\link[base]{package_version}} (default \code{NULL}, using
+\code{"0.1.0"} on initial generation and preserving existing \code{Version}
+on regeneration).}
+
+\item{\code{title}}{Optional package title (default \code{NULL}, using
+\code{paste("SOAP Client for", package_name)} on initial generation and
+preserving existing \code{Title} on regeneration).}
+
+\item{\code{description}}{Optional package description text (default \code{NULL},
+using \code{"Auto-generated SOAP client."} on initial generation and
+preserving existing \code{Description} on regeneration).}
+
+\item{\code{authors}}{Optional \code{\link[utils]{person}} object (supporting
+given/family names, multiple authors, roles, and ORCID comments) to write
+into \code{Authors@R}; must contain exactly one \code{"cre"} entry with a
+non-empty email. Cannot be combined with \code{author} or \code{email}.}
 
 \item{\code{quiet}}{Logical; if \code{TRUE}, suppress progress messages during package generation.}
 }
@@ -152,13 +183,21 @@ Generate package documentation.
 \if{html}{\out{<a id="method-Generator-write_description"></a>}}
 \if{latex}{\out{\hypertarget{method-Generator-write_description}{}}}
 \subsection{Method \code{write_description()}}{
-Write the DESCRIPTION file.
+Write or merge the \code{DESCRIPTION} file. When \code{DESCRIPTION} already
+exists, maintainer-owned fields (such as \code{Version}, \code{Title},
+\code{Description}, \code{Authors@R}, \code{License}, \code{Suggests},
+\code{VignetteBuilder}, extra \code{Imports}, and version constraints) are
+preserved unless explicitly overridden by non-\code{NULL} arguments.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{Generator$write_description(
   path,
   name,
-  author = "Package Author",
-  email = "author@example.com"
+  author = NULL,
+  email = NULL,
+  version = NULL,
+  title = NULL,
+  description = NULL,
+  authors = NULL
 )}\if{html}{\out{</div>}}
 }
 
@@ -169,9 +208,18 @@ Write the DESCRIPTION file.
 
 \item{\code{name}}{The package name.}
 
-\item{\code{author}}{The package author name.}
+\item{\code{author}}{Optional author name shorthand paired with \code{email}.}
 
-\item{\code{email}}{The package maintainer email.}
+\item{\code{email}}{Optional maintainer email paired with \code{author}.}
+
+\item{\code{version}}{Optional package version string or
+\code{\link[base]{package_version}}.}
+
+\item{\code{title}}{Optional package title.}
+
+\item{\code{description}}{Optional package description.}
+
+\item{\code{authors}}{Optional \code{\link[utils]{person}} object.}
 }
 \if{html}{\out{</div>}}
 }

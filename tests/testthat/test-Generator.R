@@ -552,3 +552,225 @@ test_that("Generated detached_docs.R aligns @param lines at column 0 including 0
   expect_true(file.exists(file.path(inline_dir, "man", "NoArgs.Rd")))
   expect_true(file.exists(file.path(inline_dir, "man", "RawOp.Rd")))
 })
+
+test_that("Generator preserves maintainer-owned DESCRIPTION and LICENSE fields on regeneration", {
+  bdti_path <- test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(bdti_path), "BDTInteractive.xml fixture missing")
+
+  tmpl_lines <- readLines(system.file("templates", "DESCRIPTION.mustache", package = "soapr"), warn = FALSE)
+  expect_false(any(grepl("^RoxygenNote:", tmpl_lines)))
+
+  work_dir <- tempfile("soapr_preserve_93_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  pkg_dir <- soap_generate(
+    bdti_path,
+    work_dir,
+    "bdtidemo",
+    author = "Jane Doe",
+    email = "jane@example.com",
+    license_holder = "Example Corp",
+    quiet = TRUE
+  )
+
+  desc_path <- file.path(pkg_dir, "DESCRIPTION")
+  lic_path <- file.path(pkg_dir, "LICENSE")
+  expect_true(file.exists(desc_path))
+  expect_true(file.exists(lic_path))
+
+  # Initial DESCRIPTION carries soapr version and roxygen version field
+  d_init <- desc::desc(file = desc_path)
+  expect_identical(unname(d_init$get_field("Config/soapr/version")), as.character(utils::packageVersion("soapr")))
+  expect_true(
+    !is.na(d_init$get_field("RoxygenNote", default = NA_character_)) ||
+      !is.na(d_init$get_field("Config/roxygen2/version", default = NA_character_))
+  )
+
+  # Maintainer customizes DESCRIPTION (including version pin, extra import, Suggests, VignetteBuilder)
+  d_init$set(
+    Version = "1.0.0",
+    Title = "Custom Barra BDTI Client",
+    Description = "Maintainer-curated description for BDTI.",
+    Suggests = "knitr, testthat",
+    VignetteBuilder = "knitr",
+    URL = "https://example.com/bdtidemo",
+    BugReports = "https://example.com/bdtidemo/issues"
+  )
+  d_init$set("Config/custom/flag", "keep-me")
+  d_init$set_dep("httr2", type = "Imports", version = ">= 1.0.0")
+  d_init$set_dep("jsonlite", type = "Imports")
+  d_init$del_dep("xml2", type = "Imports")
+  d_init$write(file = desc_path)
+  writeLines(c("YEAR: 2020", "COPYRIGHT HOLDER: Example Corp (Custom)"), lic_path)
+
+  # Regenerate with no metadata arguments: maintainer fields & LICENSE stay intact
+  soap_generate(bdti_path, work_dir, "bdtidemo", quiet = TRUE)
+
+  d_regen <- desc::desc(file = desc_path)
+  expect_identical(unname(d_regen$get_field("Version")), "1.0.0")
+  expect_identical(unname(d_regen$get_field("Title")), "Custom Barra BDTI Client")
+  expect_identical(unname(d_regen$get_field("Description")), "Maintainer-curated description for BDTI.")
+  expect_identical(unname(d_regen$get_field("Suggests")), "knitr, testthat")
+  expect_identical(unname(d_regen$get_field("VignetteBuilder")), "knitr")
+  expect_identical(unname(d_regen$get_field("URL")), "https://example.com/bdtidemo")
+  expect_identical(unname(d_regen$get_field("BugReports")), "https://example.com/bdtidemo/issues")
+  expect_identical(unname(d_regen$get_field("Config/custom/flag")), "keep-me")
+  expect_identical(unname(d_regen$get_field("Config/soapr/version")), as.character(utils::packageVersion("soapr")))
+  expect_identical(
+    unname(d_regen$get_field("Authors@R")),
+    'person("Jane Doe", email = "jane@example.com", role = c("aut", "cre"))'
+  )
+
+  deps_regen <- d_regen$get_deps()
+  expect_true(all(c("cli", "httr2", "xml2", "R6", "bit64", "jsonlite") %in% deps_regen$package))
+  expect_identical(deps_regen$version[deps_regen$package == "httr2"], ">= 1.0.0")
+
+  expect_identical(readLines(lic_path, warn = FALSE), c("YEAR: 2020", "COPYRIGHT HOLDER: Example Corp (Custom)"))
+
+  # Runtime dependency already in Depends is respected and not overwritten in Imports
+  d_regen$del_dep("R6", type = "Imports")
+  d_regen$set_dep("R6", type = "Depends", version = ">= 2.5.0")
+  d_regen$write(file = desc_path)
+  soap_generate(bdti_path, work_dir, "bdtidemo", version = "1.1.0", quiet = TRUE)
+
+  d_v2 <- desc::desc(file = desc_path)
+  expect_identical(unname(d_v2$get_field("Version")), "1.1.0")
+  expect_identical(unname(d_v2$get_field("Title")), "Custom Barra BDTI Client")
+  deps_v2 <- d_v2$get_deps()
+  expect_equal(sum(deps_v2$package == "R6"), 1L)
+  expect_identical(deps_v2$type[deps_v2$package == "R6"], "Depends")
+  expect_identical(deps_v2$version[deps_v2$package == "R6"], ">= 2.5.0")
+
+  # Switching licence & removing LICENSE: regenerating without license_holder does not recreate LICENSE
+  d_v2$set("License", "GPL-3")
+  d_v2$write(file = desc_path)
+  unlink(lic_path)
+  soap_generate(bdti_path, work_dir, "bdtidemo", quiet = TRUE)
+  expect_false(file.exists(lic_path))
+  expect_identical(unname(desc::desc_get_field("License", file = desc_path)), "GPL-3")
+
+  # Explicit license_holder recreates/updates LICENSE
+  soap_generate(bdti_path, work_dir, "bdtidemo", license_holder = "Updated Holder", quiet = TRUE)
+  expect_true(any(grepl("COPYRIGHT HOLDER: Updated Holder", readLines(lic_path, warn = FALSE))))
+})
+
+test_that("Generator supports utils::person() authors, legacy Author/Maintainer, and error checks", {
+  wsdl_path <- test_path("testdata", "valid_wsdls", "MultiService.xml")
+  work_dir <- tempfile("soapr_authors_93_")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  people <- c(
+    utils::person(
+      "Jane",
+      "Doe",
+      email = "jane@example.com",
+      role = c("aut", "cre"),
+      comment = c(ORCID = "0000-0001-2345-6789")
+    ),
+    utils::person("John", "Roe", role = "ctb")
+  )
+
+  pkg_dir <- soap_generate(
+    wsdl_path,
+    work_dir,
+    "AuthorsPkg",
+    authors = people,
+    version = "2.0.0",
+    title = "Explicit Title",
+    description = "Explicit description.",
+    quiet = TRUE
+  )
+  desc_path <- file.path(pkg_dir, "DESCRIPTION")
+  expect_identical(desc::desc_get_authors(file = desc_path), people)
+  expect_identical(unname(desc::desc_get_field("Version", file = desc_path)), "2.0.0")
+  expect_identical(unname(desc::desc_get_field("Title", file = desc_path)), "Explicit Title")
+  expect_identical(unname(desc::desc_get_field("Description", file = desc_path)), "Explicit description.")
+
+  # Legacy Author/Maintainer fields preserved when untouched, removed when Authors@R is updated
+  d_legacy <- desc::desc(file = desc_path)
+  d_legacy$del("Authors@R")
+  d_legacy$set(Author = "Legacy Author", Maintainer = "Legacy Author <legacy@example.com>")
+  d_legacy$write(file = desc_path)
+
+  gen <- Generator$new(WSDLParser$new(wsdl_path))
+  gen$write_description(pkg_dir, "AuthorsPkg")
+  d_kept <- desc::desc(file = desc_path)
+  expect_identical(unname(d_kept$get_field("Author")), "Legacy Author")
+  expect_identical(unname(d_kept$get_field("Maintainer")), "Legacy Author <legacy@example.com>")
+
+  gen$write_description(pkg_dir, "AuthorsPkg", authors = people)
+  d_replaced <- desc::desc(file = desc_path)
+  expect_true(is.na(d_replaced$get_field("Author", default = NA_character_)))
+  expect_true(is.na(d_replaced$get_field("Maintainer", default = NA_character_)))
+  expect_identical(d_replaced$get_authors(), people)
+
+  # Error handling: Package mismatch, partial author/email on regeneration, invalid authors & conflicts
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", author = "Only Author", quiet = TRUE),
+    "must both be supplied",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", email = "only@example.com", quiet = TRUE),
+    "must both be supplied",
+    class = "soapr_error"
+  )
+  expect_error(
+    gen$write_description(pkg_dir, "WrongPkgName"),
+    "belongs to package",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", authors = people, author = "Conflict", quiet = TRUE),
+    "Cannot specify",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", authors = people, email = "conflict@example.com", quiet = TRUE),
+    "Cannot specify",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(wsdl_path, work_dir, "AuthorsPkg", authors = "Jane Doe", quiet = TRUE),
+    "person",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(
+      wsdl_path,
+      work_dir,
+      "AuthorsPkg",
+      authors = utils::person("Jane", "Doe", email = "j@example.com", role = "aut"),
+      quiet = TRUE
+    ),
+    "exactly one",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(
+      wsdl_path,
+      work_dir,
+      "AuthorsPkg",
+      authors = c(
+        utils::person("A", "One", email = "a@example.com", role = "cre"),
+        utils::person("B", "Two", email = "b@example.com", role = "cre")
+      ),
+      quiet = TRUE
+    ),
+    "exactly one",
+    class = "soapr_error"
+  )
+  expect_error(
+    soap_generate(
+      wsdl_path,
+      work_dir,
+      "AuthorsPkg",
+      authors = utils::person("Jane", "Doe", role = "cre"),
+      quiet = TRUE
+    ),
+    "email",
+    class = "soapr_error"
+  )
+})
