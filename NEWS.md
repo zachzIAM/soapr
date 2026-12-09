@@ -1,3 +1,8 @@
+# soapr 1.10.2 (2026-12-09)
+
+### Bug Fixes
+- harden package generator against non-enum simpleTypes, multi-line docs, and identifier collisions (5d44e31)
+
 # soapr 1.10.1 (2026-12-04)
 
 ### Bug Fixes
