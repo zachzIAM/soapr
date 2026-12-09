@@ -1,3 +1,8 @@
+# soapr 1.10.4 (2026-12-09)
+
+### Bug Fixes
+- harden WSDL/XSD parser, warn on unsupported constructs, and resolve parser hygiene nits (7f501c0)
+
 # soapr 1.10.3 (2026-12-09)
 
 ### Bug Fixes
