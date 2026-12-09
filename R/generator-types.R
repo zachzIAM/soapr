@@ -19,6 +19,42 @@ gen_escape_r_string <- function(x) {
   gsub("'", "\\\\'", x, fixed = TRUE)
 }
 
+gen_sanitize_roxygen_text <- function(text, multiline = FALSE) {
+  if (is.null(text) || length(text) != 1L || is.na(text)) {
+    return("")
+  }
+  out <- as.character(text)
+  out <- gsub("\r\n|\r", "\n", out)
+  out <- trimws(out)
+  if (!nzchar(out)) {
+    return("")
+  }
+  out <- gsub("\\", "\\\\", out, fixed = TRUE)
+  out <- gsub("@", "@@", out, fixed = TRUE)
+  out <- gsub("{", "\\{", out, fixed = TRUE)
+  out <- gsub("}", "\\}", out, fixed = TRUE)
+  if (isTRUE(multiline)) {
+    gsub("\n[ \t]*", "\n    #' ", out)
+  } else {
+    gsub("\n[ \t]*", " ", out)
+  }
+}
+
+gen_factory_reserved_names <- function() {
+  c("initialize", "print", "list_namespaces", "describe_type", "clone", ".__enclos_env__")
+}
+
+gen_disambiguate_member_name <- function(name, used_names, suffix = "_op") {
+  base_cand <- paste0(name, suffix)
+  cand <- base_cand
+  idx <- 2L
+  while (cand %in% used_names) {
+    cand <- paste0(base_cand, "_", idx)
+    idx <- idx + 1L
+  }
+  cand
+}
+
 gen_derive_ns_slug <- function(ns_uri, reg) {
   if (!soap_is_nonempty_scalar(ns_uri)) {
     return("ns")
@@ -58,14 +94,29 @@ gen_build_types_view_model <- function(types) {
   local_counts <- if (length(local_names) > 0L) table(local_names) else table(character(0))
 
   ctor_names <- character(length(entries))
-  used_ctors <- character(0)
+  used_ctors <- gen_factory_reserved_names()
+  type_renames <- character(0)
   # Reserve unambiguous names first so colliding prefixed names never steal a bare slot
   for (i in seq_along(entries)) {
     e <- entries[[i]]
     if (local_counts[[e$local]] == 1L) {
-      ctor_names[[i]] <- e$local
-      used_ctors <- c(used_ctors, e$local)
+      if (e$local %in% used_ctors) {
+        renamed <- gen_disambiguate_member_name(e$local, used_ctors, suffix = "_type")
+        type_renames[[e$local]] <- renamed
+        ctor_names[[i]] <- renamed
+        used_ctors <- c(used_ctors, renamed)
+      } else {
+        ctor_names[[i]] <- e$local
+        used_ctors <- c(used_ctors, e$local)
+      }
     }
+  }
+  if (length(type_renames) > 0L) {
+    pairs <- paste(sprintf("'%s' -> '%s'", names(type_renames), unname(type_renames)), collapse = ", ")
+    cli::cli_warn(soap_escape_cli_braces(sprintf(
+      "Renamed TypeFactory constructor(s) colliding with R6 members: %s.",
+      pairs
+    )))
   }
   for (i in seq_along(entries)) {
     e <- entries[[i]]
@@ -86,7 +137,7 @@ gen_build_types_view_model <- function(types) {
 
   process_attribute <- function(attr) {
     default_val <- "NA"
-    doc_text <- attr$documentation %||% paste("Attribute", attr$name)
+    doc_text <- gen_sanitize_roxygen_text(attr$documentation %||% paste("Attribute", attr$name))
     param_doc <- paste(attr$name, doc_text)
     r_name <- gen_quote_r_ident(attr$name)
 
@@ -105,7 +156,7 @@ gen_build_types_view_model <- function(types) {
     el_doc <- el$documentation
 
     default_val <- if (is_unbounded) "list()" else "NA"
-    doc_text <- el_doc %||% paste(el_type)
+    doc_text <- gen_sanitize_roxygen_text(el_doc %||% paste(el_type))
     param_doc <- paste(el_name, doc_text)
     r_name <- gen_quote_r_ident(el_name)
 
@@ -174,7 +225,10 @@ gen_build_types_view_model <- function(types) {
           )
         }
 
-        doc_str <- .x$documentation %||% paste0("Constructor for ", local_name, ns_doc_suffix)
+        doc_str <- gen_sanitize_roxygen_text(
+          .x$documentation %||% paste0("Constructor for ", local_name, ns_doc_suffix),
+          multiline = TRUE
+        )
         validations <- c()
 
         process_enum <- function(item, item_def) {
@@ -183,9 +237,8 @@ gen_build_types_view_model <- function(types) {
           } else {
             item_def
           }
-          # Preserve exact generated constructor output for non-enum restrictions with character(0) values
-          choices <- soap_enum_choices(enum_def, reg, allow_empty = TRUE)
-          if (!is.null(choices)) {
+          choices <- soap_enum_choices(enum_def, reg)
+          if (!is.null(choices) && length(choices) > 0L) {
             vals_str <- paste(
               sprintf('"%s"', gen_escape_r_string(choices)),
               collapse = ", "
@@ -255,7 +308,10 @@ gen_build_types_view_model <- function(types) {
       } else if (.x$kind == "element") {
         arg_name <- .x$name %||% local_name
         r_arg_name <- gen_quote_r_ident(arg_name)
-        doc_str <- .x$documentation %||% paste0("Create ", local_name, ns_doc_suffix)
+        doc_str <- gen_sanitize_roxygen_text(
+          .x$documentation %||% paste0("Create ", local_name, ns_doc_suffix),
+          multiline = TRUE
+        )
 
         list(
           key = gen_escape_r_string(entry$key),

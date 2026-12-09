@@ -201,7 +201,11 @@ soap_print_client_summary <- function(
     shown <- op_names[seq_len(min(n_ops, max_ops))]
     op_items <- vapply(
       shown,
-      function(nm) sprintf("-\u00a0%s", soap_format_op_signature(nm, operations[[nm]], schema, nbsp = TRUE)),
+      function(nm) {
+        op_def <- operations[[nm]]
+        display_nm <- if (!is.null(op_def$r_name) && nzchar(op_def$r_name)) op_def$r_name else nm
+        sprintf("-\u00a0%s", soap_format_op_signature(display_nm, op_def, schema, nbsp = TRUE))
+      },
       character(1),
       USE.NAMES = FALSE
     )

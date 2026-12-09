@@ -394,7 +394,7 @@ Generator <- R6::R6Class(
       view <- list(
         element_form_default = self$wsdl$element_form_default,
         attribute_form_default = self$wsdl$attribute_form_default,
-        target_namespace = self$wsdl$get_target_namespace()
+        target_namespace = gen_escape_r_string(self$wsdl$get_target_namespace())
       )
       runtime_modules <- c(
         "runtime-xml.R",
@@ -435,7 +435,22 @@ Generator <- R6::R6Class(
       }
       sysdata_env <- new.env(parent = emptyenv())
       sysdata_env$.soapr_schema <- self$wsdl$get_type_definitions()
-      sysdata_env$.soapr_services_meta <- self$wsdl$get_services()
+      services_meta <- self$wsdl$get_services()
+      for (svc_nm in names(services_meta)) {
+        ports <- services_meta[[svc_nm]]$ports
+        for (port_nm in names(ports)) {
+          ops <- ports[[port_nm]]$operations
+          if (length(ops) > 0L) {
+            method_map <- gen_resolve_op_method_names(names(ops), warn = FALSE)
+            for (op_nm in names(ops)) {
+              if (!identical(method_map[[op_nm]], op_nm)) {
+                services_meta[[svc_nm]]$ports[[port_nm]]$operations[[op_nm]]$r_name <- method_map[[op_nm]]
+              }
+            }
+          }
+        }
+      }
+      sysdata_env$.soapr_services_meta <- services_meta
       save(
         list = c(".soapr_schema", ".soapr_services_meta"),
         envir = sysdata_env,

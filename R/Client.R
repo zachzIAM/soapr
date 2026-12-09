@@ -144,9 +144,35 @@ Client <- R6::R6Class(
       self$last_request <- NULL
       self$last_response <- NULL
 
-      # Dynamically add methods for each operation
-      for (op in self$operations) {
-        self$add_operation_method(op)
+      # Dynamically add methods for each operation, disambiguating R6 member collisions
+      reserved <- c(
+        names(Client$public_fields),
+        names(Client$public_methods),
+        names(Client$private_fields),
+        names(Client$private_methods),
+        "clone",
+        ".__enclos_env__"
+      )
+      used_names <- reserved
+      renames <- character(0)
+      for (i in seq_along(self$operations)) {
+        op <- self$operations[[i]]
+        if (op$name %in% used_names) {
+          method_name <- gen_disambiguate_member_name(op$name, used_names, suffix = "_op")
+          renames[[op$name]] <- method_name
+          self$operations[[i]]$r_name <- method_name
+        } else {
+          method_name <- op$name
+        }
+        used_names <- c(used_names, method_name)
+        self$add_operation_method(self$operations[[i]], method_name = method_name)
+      }
+      if (length(renames) > 0L) {
+        pairs <- paste(sprintf("'%s' -> '%s'", names(renames), unname(renames)), collapse = ", ")
+        cli::cli_warn(soap_escape_cli_braces(sprintf(
+          "Renamed Client operation method(s) colliding with R6 members: %s.",
+          pairs
+        )))
       }
     },
 
@@ -177,11 +203,45 @@ Client <- R6::R6Class(
     #' @description
     #' Add a method for an operation to the client.
     #' @param op The operation definition.
-    add_operation_method = function(op) {
-      self[[op$name]] <- function(...) {
+    #' @param method_name Optional R method name (defaults to \code{op$name}).
+    add_operation_method = function(op, method_name = op$name) {
+      force(op)
+      force(method_name)
+      self[[method_name]] <- function(...) {
         args <- list(...)
         self$call_operation(op, args)
       }
+    },
+
+    #' @description
+    #' Call a SOAP operation by WSDL operation name.
+    #' @param name The WSDL operation name.
+    #' @param ... Named arguments passed to the operation.
+    #' @return The result of the operation.
+    call = function(name, ...) {
+      if (!soap_is_nonempty_scalar(name)) {
+        soap_abort_type("{.arg name} must be a non-empty character string.", call = parent.frame())
+      }
+      op <- self$operations[[name]]
+      if (is.null(op) && length(self$operations) > 0L) {
+        idx <- which(vapply(self$operations, function(o) identical(o$name, name), logical(1)))
+        if (length(idx) > 0L) {
+          op <- self$operations[[idx[[1L]]]]
+        }
+      }
+      if (is.null(op)) {
+        valid_ops <- vapply(self$operations, function(o) o$name %||% "", character(1))
+        valid_ops <- valid_ops[nzchar(valid_ops)]
+        valid_str <- if (length(valid_ops) > 0L) paste(valid_ops, collapse = ", ") else "(none)"
+        soap_abort_type(
+          soap_escape_cli_braces(c(
+            sprintf("Unknown operation '%s'.", name),
+            "i" = paste0("Available operations: ", valid_str)
+          )),
+          call = parent.frame()
+        )
+      }
+      self$call_operation(op, list(...))
     },
 
     #' @description

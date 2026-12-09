@@ -103,13 +103,13 @@ gen_process_operation_args <- function(op_name, op_def, types) {
         )
       }
 
-      p_doc <- elem_def$documentation %||% paste(elem_name)
+      p_doc <- gen_sanitize_roxygen_text(elem_def$documentation %||% paste(elem_name))
 
       list(
         str = arg_str,
         name = elem_name,
         doc = paste0(elem_name, " ", p_doc),
-        assignment = sprintf("args[['%s']] <- %s", gen_escape_r_string(elem_name), r_elem)
+        assignment = sprintf(".soapr_args[['%s']] <- %s", gen_escape_r_string(elem_name), r_elem)
       )
     }
 
@@ -144,7 +144,7 @@ gen_process_operation_args <- function(op_name, op_def, types) {
   if (!is.null(op_type) && op_type$kind == "element") {
     arg_name <- op_type$name
     r_arg_name <- gen_quote_r_ident(arg_name)
-    doc_text <- op_type$documentation %||% paste(arg_name)
+    doc_text <- gen_sanitize_roxygen_text(op_type$documentation %||% paste(arg_name))
     param_doc <- sprintf("%s %s", arg_name, doc_text)
 
     return(list(
@@ -153,7 +153,7 @@ gen_process_operation_args <- function(op_name, op_def, types) {
       param_docs = param_doc,
       param_docs_str = sprintf("#' @param %s", param_doc),
       validation_code = NULL,
-      arg_assignments = sprintf("args[['%s']] <- %s", gen_escape_r_string(arg_name), r_arg_name),
+      arg_assignments = sprintf(".soapr_args[['%s']] <- %s", gen_escape_r_string(arg_name), r_arg_name),
       arg_validations = NULL
     ))
   }
@@ -169,21 +169,76 @@ gen_process_operation_args <- function(op_name, op_def, types) {
   )
 }
 
+gen_client_reserved_names <- function() {
+  c(
+    "url", "port_def", "types", "transport", "headers", "verbose",
+    "config", "persist_cookies", "cookie_file", "service_name", "port_name",
+    "last_request", "last_response",
+    "initialize", "add_header", "clear_headers", "clear_cookies",
+    "print", "describe_operation", "call",
+    "owns_cookie_file", "finalize", "call_operation",
+    "clone", ".__enclos_env__"
+  )
+}
+
+gen_rd_reserved_names <- function() {
+  c("Client", "TypeFactory", "new_client", "get_schema", "soap_nil", "print.soap_object", "print.soap_value")
+}
+
+gen_resolve_op_method_names <- function(op_names, warn = FALSE) {
+  reserved <- gen_client_reserved_names()
+  used <- reserved
+  mapped <- stats::setNames(character(length(op_names)), op_names)
+  renames <- character(0)
+  for (nm in op_names) {
+    if (nm %in% used) {
+      cand <- gen_disambiguate_member_name(nm, used, suffix = "_op")
+      mapped[[nm]] <- cand
+      renames[[nm]] <- cand
+      used <- c(used, cand)
+    } else {
+      mapped[[nm]] <- nm
+      used <- c(used, nm)
+    }
+  }
+  if (isTRUE(warn) && length(renames) > 0L) {
+    pairs <- paste(sprintf("'%s' -> '%s'", names(renames), unname(renames)), collapse = ", ")
+    cli::cli_warn(soap_escape_cli_braces(sprintf(
+      "Renamed Client operation method(s) colliding with R6 members: %s.",
+      pairs
+    )))
+  }
+  mapped
+}
+
 gen_detached_docs_vm <- function(wsdl) {
   all_ops <- gen_collect_all_operations(wsdl)
   types <- wsdl$get_type_definitions()
+  method_map <- gen_resolve_op_method_names(names(all_ops), warn = FALSE)
+  used_aliases <- gen_rd_reserved_names()
 
   op_list <- purrr::imap(all_ops, function(op, name) {
-    doc <- op$documentation %||% paste("Calling operation", name)
+    method_name <- method_map[[name]]
+    doc <- gen_sanitize_roxygen_text(op$documentation %||% paste("Calling operation", name))
+    if (!identical(method_name, name)) {
+      doc <- sprintf("%s (WSDL operation: %s)", doc, name)
+    }
     args_info <- gen_process_operation_args(name, op, types)
-    usage_doc <- paste0(gen_quote_r_ident(name), "(", args_info$args, ")")
+    usage_doc <- paste0(gen_quote_r_ident(method_name), "(", args_info$args, ")")
+
+    alias_name <- if (name %in% used_aliases) {
+      gen_disambiguate_member_name(name, used_aliases, suffix = "_op")
+    } else {
+      name
+    }
+    used_aliases <<- c(used_aliases, alias_name)
 
     list(
       name = name,
       title = doc,
       usage_doc = usage_doc,
       param_docs = args_info$param_docs,
-      alias = name
+      alias = alias_name
     )
   })
 
@@ -194,15 +249,23 @@ gen_build_client_view_model <- function(wsdl) {
   all_ops <- gen_collect_all_operations(wsdl)
   types <- wsdl$get_type_definitions()
   tns <- wsdl$get_target_namespace()
+  method_map <- gen_resolve_op_method_names(names(all_ops), warn = TRUE)
 
   op_list <- purrr::imap(all_ops, function(op, name) {
-    doc <- op$documentation %||% paste("Call operation", name)
+    method_name <- method_map[[name]]
+    doc <- gen_sanitize_roxygen_text(
+      op$documentation %||% paste("Call operation", name),
+      multiline = TRUE
+    )
+    if (!identical(method_name, name)) {
+      doc <- paste0(doc, " (WSDL operation: ", name, ")")
+    }
     input_element <- gen_resolve_input_element(op, name)
     args_info <- gen_process_operation_args(name, op, types)
 
     list(
       name = gen_escape_r_string(name),
-      r_name = gen_quote_r_ident(name),
+      r_name = gen_quote_r_ident(method_name),
       input_element = gen_escape_r_string(input_element),
       doc = doc,
       args = args_info$args,

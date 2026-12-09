@@ -501,7 +501,7 @@ soap_validate_enum <- function(val, choices, arg_name, call = parent.frame()) {
   invisible(val)
 }
 
-soap_enum_choices <- function(item_def, schema, allow_empty = FALSE) {
+soap_enum_choices <- function(item_def, schema) {
   if (is.null(item_def)) {
     return(NULL)
   }
@@ -512,7 +512,7 @@ soap_enum_choices <- function(item_def, schema, allow_empty = FALSE) {
   type_cand <- soap_resolve_candidate(type_key, schema = schema, domain = "types_first")
   type_def <- if (!is.null(type_cand)) type_cand$def else NULL
   if (!is.null(type_def) && identical(type_def$kind, "simple") && !is.null(type_def$values)) {
-    if (isTRUE(allow_empty) || length(type_def$values) > 0L) {
+    if (length(type_def$values) > 0L) {
       return(type_def$values)
     }
   }

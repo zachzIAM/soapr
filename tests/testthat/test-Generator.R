@@ -157,7 +157,10 @@ test_that("Generated R/client.R routes operations through private$call_operation
   expect_equal(sum(grepl("soap:Envelope", utils_code, fixed = TRUE)), 1L)
   expect_gt(sum(grepl("private\\$call_operation\\(", client_code)), 15L)
   expect_lt(length(client_code), 600L)
-  expect_match(client_text, 'private\\$call_operation\\("CapitalCity", "CapitalCity", args\\)')
+  expect_match(
+    client_text,
+    'self\\$\\.\\_\\_enclos_env__\\$private\\$call_operation\\("CapitalCity", "CapitalCity", \\.soapr_args\\)'
+  )
 })
 
 test_that("Generator sanitizes R reserved words and hyphenated identifiers while preserving XML wire names", {
