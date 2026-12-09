@@ -519,18 +519,32 @@ soap_enum_choices <- function(item_def, schema) {
   NULL
 }
 
+soap_max_occurs_is_repeated <- function(max_occurs) {
+  if (is.null(max_occurs) || length(max_occurs) != 1L || is.na(max_occurs)) {
+    return(FALSE)
+  }
+  max_str <- trimws(as.character(max_occurs))
+  if (identical(max_str, "unbounded")) {
+    return(TRUE)
+  }
+  parsed <- suppressWarnings(as.numeric(max_str))
+  !is.na(parsed) && parsed > 1
+}
+
 soap_item_is_required <- function(item_def) {
   if (is.null(item_def)) {
     return(FALSE)
   }
-  if (!is.null(item_def$use) && !is.na(item_def$use) && identical(item_def$use, "required")) {
-    return(TRUE)
+  if (!is.null(item_def$use) && !is.na(item_def$use)) {
+    return(identical(item_def$use, "required"))
   }
-  if (!is.null(item_def$minOccurs) && !is.na(item_def$minOccurs)) {
-    min_occ <- suppressWarnings(as.integer(item_def$minOccurs))
-    if (length(min_occ) == 1L && !is.na(min_occ) && min_occ > 0L) {
+  if ("minOccurs" %in% names(item_def)) {
+    min_occ <- item_def$minOccurs
+    if (is.null(min_occ) || length(min_occ) != 1L || is.na(min_occ) || !nzchar(trimws(as.character(min_occ)))) {
       return(TRUE)
     }
+    parsed <- suppressWarnings(as.integer(min_occ))
+    return(!is.na(parsed) && parsed > 0L)
   }
   FALSE
 }
@@ -1117,7 +1131,7 @@ soap_convert_builtin_type <- function(val, type_name) {
   switch(
     local_type,
     "int" = as.integer(val),
-    "integer" = as.integer(val),
+    "integer" = soap_parse_nonneg_integer(val),
     "long" = bit64::as.integer64(val),
     "short" = as.integer(val),
     "byte" = as.integer(val),
@@ -1137,9 +1151,9 @@ soap_convert_builtin_type <- function(val, type_name) {
         val
       } else {
         val_chr <- tolower(trimws(as.character(val)))
-        res <- rep(FALSE, length(val_chr))
-        res[is.na(val)] <- NA
+        res <- rep(NA, length(val_chr))
         res[!is.na(val) & (val_chr == "true" | val_chr == "1")] <- TRUE
+        res[!is.na(val) & (val_chr == "false" | val_chr == "0")] <- FALSE
         res
       }
     },

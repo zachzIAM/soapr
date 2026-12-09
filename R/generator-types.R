@@ -150,7 +150,7 @@ gen_build_types_view_model <- function(types) {
   }
 
   process_element <- function(el) {
-    is_unbounded <- !is.na(el$maxOccurs) && el$maxOccurs == "unbounded"
+    is_unbounded <- soap_max_occurs_is_repeated(el$maxOccurs)
     el_type <- el$type
     el_name <- el$name
     el_doc <- el$documentation

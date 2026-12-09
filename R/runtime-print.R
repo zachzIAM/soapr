@@ -43,7 +43,7 @@ soap_format_operation_args <- function(op_name, op_def, schema) {
       } else {
         "any"
       }
-      if (!is.null(elem$maxOccurs) && !is.na(elem$maxOccurs) && identical(elem$maxOccurs, "unbounded")) {
+      if (soap_max_occurs_is_repeated(elem$maxOccurs)) {
         t_str <- paste0(t_str, "[]")
       }
       res[[nm]] <- list(name = nm, type = t_str, minOccurs = elem$minOccurs, maxOccurs = elem$maxOccurs)
@@ -530,8 +530,12 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
       } else {
         "any"
       }
-      occ <- if (!is.null(el$maxOccurs) && !is.na(el$maxOccurs) && identical(el$maxOccurs, "unbounded")) {
-        " [unbounded]"
+      occ <- if (soap_max_occurs_is_repeated(el$maxOccurs)) {
+        if (identical(trimws(as.character(el$maxOccurs)), "unbounded")) {
+          " [unbounded]"
+        } else {
+          sprintf(" [max %s]", trimws(as.character(el$maxOccurs)))
+        }
       } else {
         ""
       }
@@ -548,6 +552,9 @@ soap_describe_type <- function(type_name, schema, ns = NULL, constructor_map = N
 soap_format_object_value <- function(val, max_len = 60L) {
   if (is.null(val)) {
     return("NULL")
+  }
+  if (inherits(val, "soap_nil")) {
+    return("<soap_nil>")
   }
   if (inherits(val, "soap_object")) {
     st <- attr(val, "soap_type")
@@ -567,7 +574,7 @@ soap_format_object_value <- function(val, max_len = 60L) {
     return("NA")
   }
   if (inherits(val, "POSIXt")) {
-    return(paste(format(val, "%Y-%m-%d %H:%M:%S %Z", usetz = TRUE), collapse = ", "))
+    return(paste(format(val, "%Y-%m-%d %H:%M:%S", usetz = TRUE), collapse = ", "))
   }
   if (inherits(val, "Date")) {
     return(paste(format(val, "%Y-%m-%d"), collapse = ", "))
