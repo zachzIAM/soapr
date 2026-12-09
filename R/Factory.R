@@ -122,14 +122,39 @@ Factory <- R6::R6Class(
         return(soap_as_value(self$convert_builtin_type(data, base), local_name, type_ns))
       }
 
-      obj <- data
+      obj <- list()
       data_names <- names(data)
+      attr_names <- names(type_def$attributes) %||% character(0)
+      elem_names <- names(type_def$elements) %||% character(0)
+      val_field <- if (isTRUE(type_def$simple_content)) {
+        type_def$value_field %||% "value"
+      } else {
+        NULL
+      }
+      valid_fields <- unique(c(attr_names, elem_names, val_field))
+      extra_names <- if (!is.null(data_names)) {
+        setdiff(data_names[nzchar(data_names)], valid_fields)
+      } else {
+        character(0)
+      }
+      if (length(extra_names) > 0L && isTRUE(getOption("soapr.strict_fields", TRUE))) {
+        valid_str <- if (length(valid_fields) > 0L) paste(valid_fields, collapse = ", ") else "(none)"
+        extra_str <- paste(sprintf("'%s'", extra_names), collapse = ", ")
+        soap_abort_type(
+          soap_escape_cli_braces(c(
+            sprintf("Unknown field(s) %s for type '%s'.", extra_str, local_name),
+            "i" = paste0("Valid fields: ", valid_str)
+          ))
+        )
+      }
 
-      # 1. Attributes
-      for (attr_name in names(type_def$attributes)) {
+      # 1. Attributes (in schema order)
+      for (attr_name in attr_names) {
         attr_def <- type_def$attributes[[attr_name]]
         private$validate_enum_field(attr_name, attr_def, data, data_names, local_name, check_required = FALSE)
-        if (is.null(obj[[attr_name]])) {
+        if (!is.null(data[[attr_name]])) {
+          obj[[attr_name]] <- data[[attr_name]]
+        } else {
           default_val <- attr_def$default
           if (!is.null(default_val)) {
             obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
@@ -139,16 +164,17 @@ Factory <- R6::R6Class(
         }
       }
 
-      # 2. Elements
-      for (elem_name in names(type_def$elements)) {
+      # 2. Elements (in schema order)
+      for (elem_name in elem_names) {
         elem_def <- type_def$elements[[elem_name]]
         private$validate_enum_field(elem_name, elem_def, data, data_names, local_name, check_required = FALSE)
-        if (is.null(obj[[elem_name]])) {
+        if (!is.null(data[[elem_name]])) {
+          obj[[elem_name]] <- data[[elem_name]]
+        } else {
           default_val <- elem_def$default
-
           if (!is.null(default_val)) {
             obj[[elem_name]] <- self$convert_builtin_type(default_val, elem_def$type)
-          } else if (!is.na(elem_def$maxOccurs) && elem_def$maxOccurs == "unbounded") {
+          } else if (soap_elem_is_repeated(elem_def)) {
             obj[[elem_name]] <- list()
           } else {
             obj[[elem_name]] <- NA
@@ -157,11 +183,16 @@ Factory <- R6::R6Class(
       }
 
       if (isTRUE(type_def$simple_content)) {
-        val_field <- if (!is.null(type_def$value_field)) type_def$value_field else "value"
-        if (is.null(obj[[val_field]])) {
+        if (!is.null(data[[val_field]])) {
+          obj[[val_field]] <- data[[val_field]]
+        } else {
           obj[[val_field]] <- NA
         }
         attr(obj, "soap_simple_content") <- val_field
+      }
+
+      for (extra_name in extra_names) {
+        obj[[extra_name]] <- data[[extra_name]]
       }
 
       class(obj) <- c("soap_object", "list")

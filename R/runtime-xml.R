@@ -91,7 +91,128 @@ soap_base64_decode <- function(b64_str, call = parent.frame()) {
   as.raw(out)
 }
 
-soap_format_scalar <- function(value) {
+soap_is_missing_value <- function(value) {
+  is.null(value) ||
+    (!is.raw(value) && is.atomic(value) && (length(value) == 0L || (length(value) == 1L && is.na(value))))
+}
+
+soap_elem_is_repeated <- function(elem_def) {
+  if (is.null(elem_def)) {
+    return(FALSE)
+  }
+  max_occ <- elem_def$maxOccurs
+  if (is.null(max_occ) || length(max_occ) != 1L || is.na(max_occ)) {
+    return(FALSE)
+  }
+  max_str <- trimws(as.character(max_occ))
+  if (identical(max_str, "unbounded")) {
+    return(TRUE)
+  }
+  parsed <- suppressWarnings(as.numeric(max_str))
+  !is.na(parsed) && parsed > 1
+}
+
+soap_resolve_xsd_type_info <- function(type_key, schema = NULL, ns = NULL, visited = character(0)) {
+  cur <- type_key
+  cur_ns <- ns
+  xsd_ns <- soap_xsd_ns_uri()
+  list_builtins <- c("NMTOKENS", "IDREFS", "ENTITIES")
+
+  while (soap_is_nonempty_scalar(cur) && !cur %in% visited) {
+    visited <- c(visited, cur)
+    pq <- soap_parse_qname(cur)
+    local <- if (!is.null(pq)) pq$local else as.character(cur)
+    is_xsd_ns <- !is.null(pq) && identical(pq$ns, xsd_ns)
+
+    if (is_xsd_ns || (is.null(schema) && nzchar(local))) {
+      return(list(
+        builtin = local,
+        is_list = local %in% list_builtins,
+        def = NULL,
+        key = NULL,
+        ns = NULL
+      ))
+    }
+
+    cand <- if (!is.null(schema)) {
+      soap_resolve_candidate(cur, ns = cur_ns, schema = schema, domain = "types_first")
+    } else {
+      NULL
+    }
+    if (is.null(cand)) {
+      if (!is.null(pq) && identical(pq$ns, "") && local %in% c(soap_builtin_xsd_types(), list_builtins, "anyType")) {
+        return(list(
+          builtin = local,
+          is_list = local %in% list_builtins,
+          def = NULL,
+          key = NULL,
+          ns = NULL
+        ))
+      }
+      return(list(builtin = NULL, is_list = FALSE, def = NULL, key = NULL, ns = NULL))
+    }
+
+    tdef <- cand$def
+    if (identical(tdef$kind, "simple")) {
+      if (isTRUE(tdef$is_list)) {
+        item_info <- soap_resolve_xsd_type_info(
+          soap_first_nonempty(tdef$base_qname, tdef$base),
+          schema = schema,
+          ns = tdef$base_ns,
+          visited = visited
+        )
+        return(list(
+          builtin = item_info$builtin,
+          is_list = TRUE,
+          def = tdef,
+          key = cand$key,
+          ns = cand$ns
+        ))
+      }
+      next_t <- soap_first_nonempty(tdef$base_qname, tdef$base)
+      if (!soap_is_nonempty_scalar(next_t)) {
+        return(list(builtin = NULL, is_list = FALSE, def = tdef, key = cand$key, ns = cand$ns))
+      }
+      # Preserve the leaf simpleType def (for enum validation) while resolving builtin base
+      inner <- soap_resolve_xsd_type_info(next_t, schema = schema, ns = tdef$base_ns, visited = visited)
+      return(list(
+        builtin = inner$builtin,
+        is_list = inner$is_list,
+        def = tdef,
+        key = cand$key,
+        ns = cand$ns
+      ))
+    }
+
+    if (identical(tdef$kind, "element")) {
+      cur <- soap_first_nonempty(tdef$type_qname, tdef$type)
+      cur_ns <- NULL
+      next
+    }
+
+    if (identical(tdef$kind, "complex") && isTRUE(tdef$simple_content)) {
+      base_info <- soap_resolve_xsd_type_info(
+        soap_first_nonempty(tdef$base_qname, tdef$base),
+        schema = schema,
+        ns = tdef$base_ns,
+        visited = visited
+      )
+      return(list(
+        builtin = base_info$builtin,
+        is_list = base_info$is_list,
+        def = tdef,
+        key = cand$key,
+        ns = cand$ns
+      ))
+    }
+
+    return(list(builtin = NULL, is_list = FALSE, def = tdef, key = cand$key, ns = cand$ns))
+  }
+
+  list(builtin = NULL, is_list = FALSE, def = NULL, key = NULL, ns = NULL)
+}
+
+soap_format_scalar <- function(value, xsd_type = NULL, field_name = NULL, call = parent.frame()) {
   if (is.raw(value)) {
     return(soap_base64_encode(value))
   }
@@ -99,10 +220,89 @@ soap_format_scalar <- function(value) {
     return(tolower(as.character(value)))
   }
   if (inherits(value, "POSIXt")) {
-    return(format(as.POSIXct(value, tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+    ct <- as.POSIXct(value, tz = "UTC")
+    formatted <- format(ct + 1e-6, "%Y-%m-%dT%H:%M:%OS3Z", tz = "UTC")
+    return(sub("(?:(\\.[0-9]*[1-9])0+|\\.0+)Z$", "\\1Z", formatted))
   }
   if (inherits(value, "Date")) {
     return(format(value, "%Y-%m-%d"))
+  }
+  if (inherits(value, "integer64")) {
+    return(as.character(value))
+  }
+  if (is.numeric(value)) {
+    if (length(value) == 1L && is.na(value) && !is.nan(value)) {
+      return(NA_character_)
+    }
+    local_type <- if (soap_is_nonempty_scalar(xsd_type)) {
+      pq <- soap_parse_qname(xsd_type)
+      if (!is.null(pq)) pq$local else as.character(xsd_type)
+    } else {
+      NULL
+    }
+    int_types <- c(
+      "int", "integer", "long", "short", "byte",
+      "unsignedInt", "unsignedLong", "unsignedShort", "unsignedByte",
+      "nonNegativeInteger", "positiveInteger", "nonPositiveInteger", "negativeInteger"
+    )
+    if (!is.null(local_type) && local_type %in% int_types) {
+      if (!is.finite(value) || value != trunc(value)) {
+        label <- if (soap_is_nonempty_scalar(field_name)) {
+          sprintf("Field '%s'", field_name)
+        } else {
+          "Value"
+        }
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf(
+            "%s expects an integer XSD type ('%s'), but got %s.",
+            label,
+            local_type,
+            as.character(value)
+          )),
+          call = call
+        )
+      }
+      return(formatC(value, format = "f", digits = 0))
+    }
+    if (identical(local_type, "decimal")) {
+      if (!is.finite(value)) {
+        label <- if (soap_is_nonempty_scalar(field_name)) {
+          sprintf("Field '%s'", field_name)
+        } else {
+          "Value"
+        }
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf(
+            "%s expects a finite XSD decimal value, but got %s.",
+            label,
+            as.character(value)
+          )),
+          call = call
+        )
+      }
+      # Use 15 significant digits for xsd:decimal to avoid binary64 representation
+      # noise (e.g. 0.1 + 0.2 -> 0.3); xsd:double uses 17 digits for exact round-trip.
+      return(format(value, scientific = FALSE, digits = 15, trim = TRUE))
+    }
+    if (identical(local_type, "float") || identical(local_type, "double")) {
+      if (is.nan(value)) {
+        return("NaN")
+      }
+      if (is.infinite(value)) {
+        return(if (value > 0) "INF" else "-INF")
+      }
+      return(sprintf("%.17g", value))
+    }
+    if (is.nan(value)) {
+      return("NaN")
+    }
+    if (is.infinite(value)) {
+      return(if (value > 0) "INF" else "-INF")
+    }
+    if (value == trunc(value) && abs(value) < 2^53) {
+      return(formatC(value, format = "f", digits = 0))
+    }
+    return(format(value, digits = 15, scientific = FALSE, trim = TRUE))
   }
   as.character(value)
 }
@@ -191,37 +391,102 @@ soap_add_namespaced_child <- function(parent, name, node_ns, text = NULL) {
   node
 }
 
+soap_format_attr_value <- function(attr_val, attr_name, attr_def = NULL, schema = NULL, call = parent.frame()) {
+  attr_info <- if (!is.null(attr_def)) {
+    soap_resolve_xsd_type_info(
+      soap_first_nonempty(attr_def$type_qname, attr_def$type),
+      schema = schema
+    )
+  } else {
+    list(builtin = NULL, is_list = FALSE, def = NULL)
+  }
+
+  if (!is.raw(attr_val) && length(attr_val) > 1L) {
+    if (!isTRUE(attr_info$is_list)) {
+      soap_abort_type(
+        soap_escape_cli_braces(sprintf(
+          "Attribute '%s' accepts a single value but received %d values.",
+          attr_name,
+          length(attr_val)
+        )),
+        call = call
+      )
+    }
+    if (
+      !is.null(attr_info$def) &&
+        identical(attr_info$def$kind, "simple") &&
+        !is.null(attr_info$def$values) &&
+        length(attr_info$def$values) > 0L
+    ) {
+      soap_validate_enum(attr_val, attr_info$def$values, attr_name, call = call)
+    }
+    parts <- vapply(
+      attr_val[!is.na(attr_val)],
+      function(item) soap_format_scalar(item, xsd_type = attr_info$builtin, field_name = attr_name, call = call),
+      character(1)
+    )
+    return(paste(parts, collapse = " "))
+  }
+
+  if (
+    !is.null(attr_info$def) &&
+      identical(attr_info$def$kind, "simple") &&
+      !is.null(attr_info$def$values) &&
+      length(attr_info$def$values) > 0L
+  ) {
+    soap_validate_enum(attr_val, attr_info$def$values, attr_name, call = call)
+  }
+  soap_format_scalar(attr_val, xsd_type = attr_info$builtin, field_name = attr_name, call = call)
+}
+
 soap_apply_soap_attrs <- function(
   node,
   value,
   attribute_form_default = "unqualified",
   target_namespace_prefix = "tns",
-  attr_ns = NULL
+  attr_ns = NULL,
+  type_def = NULL,
+  schema = NULL,
+  call = parent.frame()
 ) {
   soap_attrs <- attr(value, "soap_attrs")
-  if (is.null(soap_attrs)) {
+  has_schema_attrs <- !is.null(type_def) && !is.null(type_def$attributes) && length(type_def$attributes) > 0L
+  if (!has_schema_attrs && (is.null(soap_attrs) || length(soap_attrs) == 0L)) {
     return(invisible(NULL))
   }
+
   prefix <- if (identical(attribute_form_default, "qualified")) {
     soap_ensure_ns_prefix(node, attr_ns, default_prefix = target_namespace_prefix)
   } else {
     target_namespace_prefix
   }
-  for (attr_name in soap_attrs) {
+
+  attr_names <- if (has_schema_attrs) {
+    extra_attrs <- if (!is.null(soap_attrs)) setdiff(soap_attrs, names(type_def$attributes)) else character(0)
+    c(names(type_def$attributes), extra_attrs)
+  } else {
+    soap_attrs
+  }
+
+  for (attr_name in attr_names) {
     attr_val <- value[[attr_name]]
-    if (
-      !is.null(attr_val) &&
-        !soap_is_nil(attr_val) &&
-        (is.raw(attr_val) || (length(attr_val) > 0L && !is.null(attr_val[[1]]) && !is.na(attr_val[[1]])))
-    ) {
-      attr_str <- soap_format_scalar(attr_val)
-      full_attr_name <- if (identical(attribute_form_default, "qualified")) {
-        paste0(prefix, ":", attr_name)
-      } else {
-        attr_name
-      }
-      xml2::xml_attr(node, full_attr_name) <- attr_str
+    if (soap_is_missing_value(attr_val) || soap_is_nil(attr_val)) {
+      next
     }
+    attr_def <- if (has_schema_attrs) type_def$attributes[[attr_name]] else NULL
+    attr_str <- soap_format_attr_value(
+      attr_val,
+      attr_name = attr_name,
+      attr_def = attr_def,
+      schema = schema,
+      call = call
+    )
+    full_attr_name <- if (identical(attribute_form_default, "qualified")) {
+      paste0(prefix, ":", attr_name)
+    } else {
+      attr_name
+    }
+    xml2::xml_attr(node, full_attr_name) <- attr_str
   }
   invisible(NULL)
 }
@@ -269,7 +534,8 @@ soap_build_xml_node <- function(
   target_namespace = NULL,
   target_namespace_prefix = "tns",
   schema = NULL,
-  elem_def = NULL
+  elem_def = NULL,
+  call = parent.frame()
 ) {
   elem_tns <- if (
     !is.null(elem_def$target_namespace) &&
@@ -289,8 +555,7 @@ soap_build_xml_node <- function(
     NULL
   }
 
-  is_missing_val <- is.null(value) ||
-    (!is.raw(value) && is.atomic(value) && length(value) == 1L && is.na(value))
+  is_missing_val <- soap_is_missing_value(value)
 
   eff_efd <- soap_first_nonempty(elem_def$element_form_default, element_form_default)
 
@@ -314,12 +579,35 @@ soap_build_xml_node <- function(
     return(invisible(NULL))
   }
 
-  # Unnamed lists represent repeated elements (maxOccurs="unbounded")
-  if (
-    is.list(value) &&
-      !inherits(value, "soap_object") &&
-      (is.null(names(value)) || all(names(value) == ""))
-  ) {
+  elem_type_key <- if (!is.null(elem_def)) {
+    soap_first_nonempty(elem_def$type_qname, elem_def$type)
+  } else {
+    NULL
+  }
+  elem_type_info <- if (soap_is_nonempty_scalar(elem_type_key)) {
+    soap_resolve_xsd_type_info(elem_type_key, schema = schema)
+  } else {
+    list(builtin = NULL, is_list = FALSE, def = NULL, key = NULL, ns = NULL)
+  }
+
+  is_unnamed_list <- is.list(value) &&
+    !inherits(value, "soap_object") &&
+    (is.null(names(value)) || all(names(value) == ""))
+  is_multi_atomic <- !is.list(value) && !is.raw(value) && is.atomic(value) && length(value) > 1L
+
+  # Repeated elements: unnamed lists or non-raw atomic vectors with length > 1
+  # (except xsd:list simpleTypes with maxOccurs = 1, which space-join into a single node).
+  if (is_unnamed_list || (is_multi_atomic && !isTRUE(elem_type_info$is_list))) {
+    if (!is.null(elem_def) && !soap_elem_is_repeated(elem_def) && length(value) > 1L) {
+      soap_abort_type(
+        soap_escape_cli_braces(sprintf(
+          "Field '%s' accepts a single value but got %d.",
+          name,
+          length(value)
+        )),
+        call = call
+      )
+    }
     for (item in value) {
       soap_build_xml_node(
         parent,
@@ -331,7 +619,8 @@ soap_build_xml_node <- function(
         target_namespace = target_namespace,
         target_namespace_prefix = target_namespace_prefix,
         schema = schema,
-        elem_def = elem_def
+        elem_def = elem_def,
+        call = call
       )
     }
     return(invisible(NULL))
@@ -346,12 +635,12 @@ soap_build_xml_node <- function(
   if (is.list(value)) {
     soap_type <- attr(value, "soap_type")
     soap_ns <- attr(value, "soap_ns")
-    obj_cand <- if (!is.null(schema) && soap_is_nonempty_scalar(soap_type)) {
-      soap_resolve_candidate(soap_type, ns = soap_ns, schema = schema, domain = "types_first")
+    obj_info <- if (!is.null(schema) && soap_is_nonempty_scalar(soap_type)) {
+      soap_resolve_xsd_type_info(soap_type, schema = schema, ns = soap_ns)
     } else {
-      NULL
+      elem_type_info
     }
-    obj_type_def <- if (!is.null(obj_cand)) obj_cand$def else NULL
+    obj_type_def <- obj_info$def
     child_tns <- if (
       !is.null(obj_type_def$target_namespace) &&
         length(obj_type_def$target_namespace) == 1L &&
@@ -376,20 +665,60 @@ soap_build_xml_node <- function(
     }
 
     simple_field <- attr(value, "soap_simple_content")
+    if (is.null(simple_field) && !is.null(obj_type_def) && isTRUE(obj_type_def$simple_content)) {
+      simple_field <- if (!is.null(obj_type_def$value_field)) obj_type_def$value_field else "value"
+    }
     if (!is.null(simple_field) && length(simple_field) == 1L && !is.na(simple_field)) {
+      if (!is.null(obj_type_def) && isTRUE(getOption("soapr.strict_fields", TRUE))) {
+        attr_names <- if (!is.null(obj_type_def$attributes)) names(obj_type_def$attributes) else character(0)
+        soap_attrs_attr <- attr(value, "soap_attrs")
+        valid_fields <- unique(c(
+          simple_field,
+          attr_names,
+          if (!is.null(soap_attrs_attr)) soap_attrs_attr else character(0)
+        ))
+        val_names <- names(value)
+        if (!is.null(val_names)) {
+          extra_names <- setdiff(val_names[nzchar(val_names)], valid_fields)
+          if (length(extra_names) > 0L) {
+            valid_str <- paste(valid_fields, collapse = ", ")
+            extra_str <- paste(sprintf("'%s'", extra_names), collapse = ", ")
+            soap_abort_type(
+              soap_escape_cli_braces(c(
+                sprintf("Unknown field(s) %s for element '%s'.", extra_str, name),
+                "i" = paste0("Valid fields: ", valid_str)
+              )),
+              call = call
+            )
+          }
+        }
+      }
+      base_type_info <- if (!is.null(obj_type_def)) {
+        soap_resolve_xsd_type_info(
+          soap_first_nonempty(obj_type_def$base_qname, obj_type_def$base),
+          schema = schema,
+          ns = obj_type_def$base_ns
+        )
+      } else {
+        list(builtin = NULL)
+      }
       text_val <- value[[simple_field]]
-      text_str <- if (
-        !is.null(text_val) &&
-          !soap_is_nil(text_val) &&
-          (is.raw(text_val) ||
-             (length(text_val) > 0L && !(is.atomic(text_val) && length(text_val) == 1L && is.na(text_val))))
-      ) {
-        soap_format_scalar(text_val)
+      text_str <- if (!soap_is_missing_value(text_val) && !soap_is_nil(text_val)) {
+        soap_format_scalar(text_val, xsd_type = base_type_info$builtin, field_name = name, call = call)
       } else {
         NULL
       }
       child <- soap_add_namespaced_child(parent, name, node_ns, text = text_str)
-      soap_apply_soap_attrs(child, value, child_afd, target_namespace_prefix, attr_ns = child_tns)
+      soap_apply_soap_attrs(
+        child,
+        value,
+        child_afd,
+        target_namespace_prefix,
+        attr_ns = child_tns,
+        type_def = obj_type_def,
+        schema = schema,
+        call = call
+      )
       return(invisible(NULL))
     }
 
@@ -411,12 +740,45 @@ soap_build_xml_node <- function(
       type_prefix <- soap_ensure_ns_prefix(child, child_tns, default_prefix = target_namespace_prefix)
       xml2::xml_attr(child, paste0(xsi_prefix, ":type")) <- paste0(type_prefix, ":", soap_type)
     }
-    soap_apply_soap_attrs(child, value, child_afd, target_namespace_prefix, attr_ns = child_tns)
+    soap_apply_soap_attrs(
+      child,
+      value,
+      child_afd,
+      target_namespace_prefix,
+      attr_ns = child_tns,
+      type_def = obj_type_def,
+      schema = schema,
+      call = call
+    )
     soap_attrs <- attr(value, "soap_attrs")
 
-    for (key in names(value)) {
-      if (!key %in% soap_attrs) {
-        nested_elem_def <- if (!is.null(obj_type_def$elements)) obj_type_def$elements[[key]] else NULL
+    if (!is.null(obj_type_def) && identical(obj_type_def$kind, "complex")) {
+      # Note: type_def$elements is a named list keyed by local name; a sequence that
+      # repeats the same element name in non-adjacent positions (<a><b/><a/>) cannot
+      # be represented and is out of scope.
+      elem_names <- if (!is.null(obj_type_def$elements)) names(obj_type_def$elements) else character(0)
+      attr_names <- if (!is.null(obj_type_def$attributes)) names(obj_type_def$attributes) else character(0)
+      valid_fields <- unique(c(elem_names, attr_names, if (!is.null(soap_attrs)) soap_attrs else character(0)))
+      val_names <- names(value)
+      extra_names <- if (!is.null(val_names)) {
+        setdiff(val_names[nzchar(val_names)], valid_fields)
+      } else {
+        character(0)
+      }
+      if (length(extra_names) > 0L && isTRUE(getOption("soapr.strict_fields", TRUE))) {
+        valid_str <- if (length(valid_fields) > 0L) paste(valid_fields, collapse = ", ") else "(none)"
+        extra_str <- paste(sprintf("'%s'", extra_names), collapse = ", ")
+        soap_abort_type(
+          soap_escape_cli_braces(c(
+            sprintf("Unknown field(s) %s for element '%s'.", extra_str, name),
+            "i" = paste0("Valid fields: ", valid_str)
+          )),
+          call = call
+        )
+      }
+
+      for (key in elem_names) {
+        nested_elem_def <- obj_type_def$elements[[key]]
         soap_build_xml_node(
           child,
           key,
@@ -427,12 +789,66 @@ soap_build_xml_node <- function(
           target_namespace = child_tns,
           target_namespace_prefix = target_namespace_prefix,
           schema = schema,
-          elem_def = nested_elem_def
+          elem_def = nested_elem_def,
+          call = call
         )
+      }
+      if (length(extra_names) > 0L) {
+        for (key in extra_names) {
+          soap_build_xml_node(
+            child,
+            key,
+            value[[key]],
+            ns = NULL,
+            element_form_default = child_efd,
+            attribute_form_default = child_afd,
+            target_namespace = child_tns,
+            target_namespace_prefix = target_namespace_prefix,
+            schema = schema,
+            elem_def = NULL,
+            call = call
+          )
+        }
+      }
+    } else {
+      for (key in names(value)) {
+        if (!key %in% soap_attrs) {
+          nested_elem_def <- if (!is.null(obj_type_def$elements)) obj_type_def$elements[[key]] else NULL
+          soap_build_xml_node(
+            child,
+            key,
+            value[[key]],
+            ns = NULL,
+            element_form_default = child_efd,
+            attribute_form_default = child_afd,
+            target_namespace = child_tns,
+            target_namespace_prefix = target_namespace_prefix,
+            schema = schema,
+            elem_def = nested_elem_def,
+            call = call
+          )
+        }
       }
     }
   } else {
-    val_str <- soap_format_scalar(value)
+    if (
+      !is.null(elem_type_info$def) &&
+        identical(elem_type_info$def$kind, "simple") &&
+        !is.null(elem_type_info$def$values) &&
+        length(elem_type_info$def$values) > 0L
+    ) {
+      soap_validate_enum(value, elem_type_info$def$values, name, call = call)
+    }
+    if (isTRUE(elem_type_info$is_list) && !is.raw(value) && length(value) > 1L) {
+      parts <- vapply(
+        value[!is.na(value)],
+        function(item) soap_format_scalar(item, xsd_type = elem_type_info$builtin, field_name = name, call = call),
+        character(1)
+      )
+      val_str <- paste(parts, collapse = " ")
+    } else {
+      val_str <- soap_format_scalar(value, xsd_type = elem_type_info$builtin, field_name = name, call = call)
+    }
     soap_add_namespaced_child(parent, name, node_ns, text = val_str)
   }
   invisible(NULL)

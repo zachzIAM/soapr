@@ -267,16 +267,14 @@ Client <- R6::R6Class(
         }
       }
 
-      for (arg_name in names(args)) {
+      arg_order <- if (!is.null(op_input_type$elements) && length(op_input_type$elements) > 0L) {
+        intersect(names(op_input_type$elements), names(args))
+      } else {
+        names(args)
+      }
+
+      for (arg_name in arg_order) {
         arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
-        coerce_type <- if (!is.null(arg_elem_def$type_qname) && nzchar(arg_elem_def$type_qname)) {
-          arg_elem_def$type_qname
-        } else if (!is.null(arg_elem_def$type) && nzchar(arg_elem_def$type)) {
-          arg_elem_def$type
-        } else {
-          arg_name
-        }
-        args[[arg_name]] <- private$coerce_list_arg(args[[arg_name]], coerce_type, elem_def = arg_elem_def)
 
         # Validate enums against cached schema type definitions.
         # Prefer the operation input element's declared QName type, falling back to a top-level type matching arg_name.
@@ -299,7 +297,8 @@ Client <- R6::R6Class(
         if (
           !is.null(enum_type_def) &&
             enum_type_def$kind == "simple" &&
-            !is.null(enum_type_def$values)
+            !is.null(enum_type_def$values) &&
+            length(enum_type_def$values) > 0L
         ) {
           soap_validate_enum(args[[arg_name]], enum_type_def$values, arg_name, call = parent.frame())
         }
@@ -413,66 +412,6 @@ Client <- R6::R6Class(
       if (isTRUE(private$owns_cookie_file)) {
         soap_clear_cookie_jar(self$cookie_file)
       }
-    },
-    resolve_complex_type = function(type_name) {
-      types <- self$factory$types
-      cur <- type_name
-      visited <- character(0)
-      while (!is.null(cur) && length(cur) == 1L && !is.na(cur) && nzchar(cur) && !cur %in% visited) {
-        visited <- c(visited, cur)
-        cand <- soap_resolve_candidate(cur, schema = types, domain = "types_first")
-        if (is.null(cand)) {
-          return(NULL)
-        }
-        tdef <- cand$def
-        if (identical(tdef$kind, "complex")) {
-          return(cand$key)
-        }
-        next_target <- soap_first_nonempty(tdef$type_qname, tdef$type)
-        if (identical(tdef$kind, "element") && soap_is_nonempty_scalar(next_target)) {
-          cur <- next_target
-        } else {
-          return(NULL)
-        }
-      }
-      NULL
-    },
-
-    coerce_list_arg = function(val, type_name, elem_def = NULL) {
-      if (is.null(val) || !is.list(val) || inherits(val, "soap_object") || soap_is_nil(val)) {
-        return(val)
-      }
-      resolved_type <- private$resolve_complex_type(type_name)
-      if (is.null(resolved_type)) {
-        return(val)
-      }
-      val_names <- names(val)
-      is_unnamed <- is.null(val_names) || all(!nzchar(val_names))
-      is_unbounded <- !is.null(elem_def) &&
-        !is.null(elem_def$maxOccurs) &&
-        !is.na(elem_def$maxOccurs) &&
-        identical(elem_def$maxOccurs, "unbounded")
-
-      if (is_unnamed && (length(val) > 0L || is_unbounded)) {
-        return(lapply(val, function(item) private$coerce_list_arg(item, resolved_type)))
-      }
-
-      resolved_cand <- soap_resolve_candidate(resolved_type, schema = self$factory$types, domain = "types_first")
-      tdef <- if (!is.null(resolved_cand)) resolved_cand$def else NULL
-      if (!is.null(tdef$elements)) {
-        for (field_name in intersect(names(val), names(tdef$elements))) {
-          field_def <- tdef$elements[[field_name]]
-          field_target <- soap_first_nonempty(field_def$type_qname, field_def$type)
-          if (soap_is_nonempty_scalar(field_target)) {
-            val[[field_name]] <- private$coerce_list_arg(
-              val[[field_name]],
-              field_target,
-              elem_def = field_def
-            )
-          }
-        }
-      }
-      self$factory$from_list(val, resolved_type)
     }
   )
 )
