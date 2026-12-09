@@ -13,7 +13,8 @@ wsse_username_token(
   include_nonce = NULL,
   include_created = NULL,
   include_timestamp = FALSE,
-  ttl = 300
+  ttl = 300,
+  dynamic = FALSE
 )
 }
 \arguments{
@@ -44,9 +45,15 @@ inside \code{<wsse:UsernameToken>}. Defaults to \code{TRUE} for
 
 \item{ttl}{Time-to-live in seconds for \code{<wsu:Timestamp>} when
 \code{include_timestamp = TRUE} (default: \code{300}).}
+
+\item{dynamic}{Logical; if \code{TRUE} and neither \code{nonce} nor
+\code{created} is supplied, return a zero-argument provider function that
+generates a fresh \code{<wsse:Security>} header per request
+(default: \code{FALSE}).}
 }
 \value{
-An \code{xml_node} representing the \code{<wsse:Security>} header.
+An \code{xml_node} representing the \code{<wsse:Security>} header,
+or a provider function when \code{dynamic = TRUE}.
 }
 \description{
 Stateless functional wrapper around \code{\link{WSSecurity}$username_token()}.

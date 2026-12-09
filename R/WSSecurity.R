@@ -290,7 +290,12 @@ WSSecurity <- R6::R6Class(
 #'   \code{<wsu:Timestamp>} element in \code{<wsse:Security>} (default: \code{FALSE}).
 #' @param ttl Time-to-live in seconds for \code{<wsu:Timestamp>} when
 #'   \code{include_timestamp = TRUE} (default: \code{300}).
-#' @return An \code{xml_node} representing the \code{<wsse:Security>} header.
+#' @param dynamic Logical; if \code{TRUE} and neither \code{nonce} nor
+#'   \code{created} is supplied, return a zero-argument provider function that
+#'   generates a fresh \code{<wsse:Security>} header per request
+#'   (default: \code{FALSE}).
+#' @return An \code{xml_node} representing the \code{<wsse:Security>} header,
+#'   or a provider function when \code{dynamic = TRUE}.
 #' @export
 wsse_username_token <- function(
   username,
@@ -301,8 +306,31 @@ wsse_username_token <- function(
   include_nonce = NULL,
   include_created = NULL,
   include_timestamp = FALSE,
-  ttl = 300
+  ttl = 300,
+  dynamic = FALSE
 ) {
+  password_type <- match.arg(password_type)
+  if (isTRUE(dynamic) && is.null(nonce) && is.null(created)) {
+    force(username)
+    force(password)
+    force(include_nonce)
+    force(include_created)
+    force(include_timestamp)
+    force(ttl)
+    return(function() {
+      WSSecurity$new()$username_token(
+        username = username,
+        password = password,
+        password_type = password_type,
+        nonce = NULL,
+        created = NULL,
+        include_nonce = include_nonce,
+        include_created = include_created,
+        include_timestamp = include_timestamp,
+        ttl = ttl
+      )
+    })
+  }
   WSSecurity$new()$username_token(
     username = username,
     password = password,
@@ -313,6 +341,37 @@ wsse_username_token <- function(
     include_created = include_created,
     include_timestamp = include_timestamp,
     ttl = ttl
+  )
+}
+
+#' Create a Per-Request WS-Security Header Provider
+#'
+#' Returns a function that generates a fresh \code{<wsse:Security>} header
+#' (with a new \code{Nonce}, \code{Created}, and \code{wsu:Timestamp} when
+#' enabled) on every SOAP request. Pass the returned provider to
+#' \code{client$add_header()}.
+#'
+#' @inheritParams wsse_username_token
+#' @return A zero-argument function returning an \code{xml_node}.
+#' @export
+wsse_provider <- function(
+  username,
+  password,
+  password_type = c("PasswordText", "PasswordDigest"),
+  include_nonce = NULL,
+  include_created = NULL,
+  include_timestamp = FALSE,
+  ttl = 300
+) {
+  wsse_username_token(
+    username = username,
+    password = password,
+    password_type = password_type,
+    include_nonce = include_nonce,
+    include_created = include_created,
+    include_timestamp = include_timestamp,
+    ttl = ttl,
+    dynamic = TRUE
   )
 }
 

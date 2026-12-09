@@ -9,6 +9,7 @@ exclusions: list(
     "inst/templates/runtime/runtime-deserialize.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-faults.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-http.R" = list(object_usage_linter = Inf),
+    "inst/templates/runtime/runtime-invoke.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-print.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-types.R" = list(object_usage_linter = Inf),
     "inst/templates/runtime/runtime-xml.R" = list(object_usage_linter = Inf)

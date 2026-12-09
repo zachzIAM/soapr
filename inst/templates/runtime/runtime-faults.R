@@ -76,6 +76,7 @@ soap_abort_fault <- function(
   code = NA_character_,
   reason = NA_character_,
   detail = NULL,
+  detail_xml = NULL,
   subcode = NULL,
   soap_version = NA_character_,
   call = parent.frame()
@@ -103,6 +104,7 @@ soap_abort_fault <- function(
     subcode = subcode,
     reason = reason,
     detail = detail,
+    detail_xml = detail_xml,
     soap_version = soap_version,
     call = call
   )
@@ -181,7 +183,9 @@ soap_parse_fault <- function(fault_node, ns = NULL) {
 
   detail_node <- if (!is_xml_missing(detail_node_11)) detail_node_11 else detail_node_12
   detail <- NULL
+  detail_xml <- NULL
   if (!is_xml_missing(detail_node)) {
+    detail_xml <- detail_node
     detail_txt <- trimws(xml2::xml_text(detail_node))
     if (!is.na(detail_txt) && nzchar(detail_txt)) {
       detail <- detail_txt
@@ -193,6 +197,7 @@ soap_parse_fault <- function(fault_node, ns = NULL) {
     subcode = subcode,
     reason = reason,
     detail = detail,
+    detail_xml = detail_xml,
     soap_version = soap_version
   )
 }
@@ -216,21 +221,22 @@ soap_handle_fault <- function(
   }
 
   ns <- xml2::xml_ns(doc)
-
-  fault_node <- tryCatch(
-    xml2::xml_find_first(doc, ".//soap:Fault", ns),
-    warning = function(w) xml2::xml_missing()
+  env_ns_pred <- paste0(
+    "(namespace-uri()='http://schemas.xmlsoap.org/soap/envelope/' or ",
+    "namespace-uri()='http://www.w3.org/2003/05/soap-envelope')"
   )
+  fault_xpath <- paste0(
+    "/*[local-name()='Envelope' and ", env_ns_pred, "]",
+    "/*[local-name()='Body' and ", env_ns_pred, "]",
+    "/*[local-name()='Fault' and ", env_ns_pred, "]"
+  )
+  fault_node <- xml2::xml_find_first(doc, fault_xpath)
 
   if (is_xml_missing(fault_node)) {
-    fault_node <- tryCatch(
-      xml2::xml_find_first(doc, ".//env:Fault", ns),
-      warning = function(w) xml2::xml_missing()
+    fault_node <- xml2::xml_find_first(
+      doc,
+      paste0("/*[local-name()='Fault' and ", env_ns_pred, "]")
     )
-  }
-
-  if (is_xml_missing(fault_node)) {
-    fault_node <- xml2::xml_find_first(doc, ".//*[local-name()='Fault']")
   }
 
   if (!is_xml_missing(fault_node)) {
@@ -239,6 +245,7 @@ soap_handle_fault <- function(
       code = fault$code,
       reason = fault$reason,
       detail = fault$detail,
+      detail_xml = fault$detail_xml,
       subcode = fault$subcode,
       soap_version = fault$soap_version,
       call = call

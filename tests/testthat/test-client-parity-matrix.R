@@ -496,7 +496,8 @@ test_that("R/runtime-*.R and inst/templates/runtime/runtime-*.R canonical functi
     "runtime-faults.R",
     "runtime-types.R",
     "runtime-deserialize.R",
-    "runtime-print.R"
+    "runtime-print.R",
+    "runtime-invoke.R"
   )
   runtime_files <- sort(list.files(runtime_dir, pattern = "\\.R$", full.names = TRUE))
   expect_setequal(basename(runtime_files), expected_modules)
@@ -656,4 +657,17 @@ test_that("dynamic and generated clients produce identical bodies for schema-dri
   )
 
   expect_identical(dyn_svc$client$last_request$body, stat_cli$last_request$body)
+
+  # #105: per-request header provider parity
+  call_idx <- 0L
+  provider <- function(op_name) {
+    call_idx <<- call_idx + 1L
+    xml2::read_xml(sprintf('<tns:Trace xmlns:tns="urn:ser-parity">%s-%d</tns:Trace>', op_name, call_idx))
+  }
+  dyn_svc$client$add_header(provider)
+  stat_cli$add_header(provider)
+  dyn_svc$client$Ping(A = "a", Amount = 1L)
+  stat_cli$Ping(A = "a", Amount = 1L)
+  expect_true(grepl("<tns:Trace[^>]*>Ping-1</tns:Trace>", dyn_svc$client$last_request$body))
+  expect_true(grepl("<tns:Trace[^>]*>Ping-2</tns:Trace>", stat_cli$last_request$body))
 })

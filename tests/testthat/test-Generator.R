@@ -152,7 +152,9 @@ test_that("Generated R/client.R routes operations through private$call_operation
   client_text <- paste(client_code, collapse = "\n")
 
   expect_true(any(grepl("call_operation = function\\(op_name, input_element, args\\)", client_code)))
-  expect_equal(sum(grepl("soap:Envelope", client_code, fixed = TRUE)), 1L)
+  expect_equal(sum(grepl("soap_invoke(", client_code, fixed = TRUE)), 1L)
+  utils_code <- readLines(file.path(pkg_dir, "R", "utils.R"))
+  expect_equal(sum(grepl("soap:Envelope", utils_code, fixed = TRUE)), 1L)
   expect_gt(sum(grepl("private\\$call_operation\\(", client_code)), 15L)
   expect_lt(length(client_code), 600L)
   expect_match(client_text, 'private\\$call_operation\\("CapitalCity", "CapitalCity", args\\)')

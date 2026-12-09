@@ -431,11 +431,11 @@ svc <- Service$new(
 
 ### WS-Security (`PasswordText`, `PasswordDigest`, `Nonce`, & `wsu:Timestamp`)
 
-`wsse_username_token()` and `wsse_timestamp()` (stateless wrappers around `WSSecurity`) support plaintext `UsernameToken` headers, OASIS `PasswordDigest` headers (`Base64(SHA1(raw_nonce + created + password))`), and standalone or bundled `<wsu:Timestamp>` expiration elements:
+`wsse_provider()` (or `wsse_username_token(..., dynamic = TRUE)`) creates a per-request header provider so `PasswordDigest` (`Base64(SHA1(raw_nonce + created + password))`) and `<wsu:Timestamp>` generate a fresh `Nonce`, `Created`, and `Expires` on every call. Static `wsse_username_token()` / `wsse_timestamp()` nodes are only suitable for `PasswordText` without a timestamp:
 
 ```{r wsse}
-# PasswordDigest + Nonce + Created + wsu:Timestamp (TTL = 300s)
-sec_header <- wsse_username_token(
+# Per-request PasswordDigest + Nonce + Created + wsu:Timestamp provider (TTL = 300s)
+sec_provider <- wsse_provider(
   username = "svc_user",
   password = "secret",
   password_type = "PasswordDigest",
@@ -443,7 +443,7 @@ sec_header <- wsse_username_token(
   ttl = 300
 )
 
-svc$client$add_header(sec_header)
+svc$client$add_header(sec_provider)
 invisible(svc$client$SubmitOrder(
   OrderDate = as.Date("2026-06-01"),
   SubmittedAt = as.POSIXct("2026-06-01 09:30:00", tz = "UTC"),

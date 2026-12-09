@@ -4,11 +4,6 @@
 \alias{Client}
 \title{Client Class}
 \description{
-Client Class
-
-Client Class
-}
-\details{
 Executes SOAP 1.1 and SOAP 1.2 operations for a selected port, serializing
 typed \code{soap_object} or nested list arguments and deserializing responses
 using the operation's declared \code{output_element} QName (falling back to
@@ -61,60 +56,61 @@ unlink(tmp)
 
 }
 \section{Public fields}{
-\if{html}{\out{<div class="r6-fields">}}
-\describe{
-\item{\code{wsdl}}{The WSDLParser instance.}
+  \if{html}{\out{<div class="r6-fields">}}
+  \describe{
+    \item{\code{wsdl}}{The WSDLParser instance.}
 
-\item{\code{port_def}}{The port definition.}
+    \item{\code{port_def}}{The port definition.}
 
-\item{\code{factory}}{The TypeFactory instance.}
+    \item{\code{factory}}{The TypeFactory instance.}
 
-\item{\code{operations}}{List of operations.}
+    \item{\code{operations}}{List of operations.}
 
-\item{\code{target_namespace}}{The target namespace.}
+    \item{\code{target_namespace}}{The target namespace.}
 
-\item{\code{config}}{Optional httr2 request modifier function or configuration list.}
+    \item{\code{config}}{Optional httr2 request modifier function or configuration list.}
 
-\item{\code{serializer}}{The XMLSerializer instance.}
+    \item{\code{serializer}}{The XMLSerializer instance.}
 
-\item{\code{transport}}{The transport function.}
+    \item{\code{transport}}{The transport function.}
 
-\item{\code{headers}}{List of SOAP headers.}
+    \item{\code{headers}}{List of SOAP headers.}
 
-\item{\code{last_request}}{List with details of the most recent outgoing request.}
+    \item{\code{last_request}}{List with details of the most recent outgoing request.}
 
-\item{\code{last_response}}{List with raw response and parsed XML of the most recent response.}
+    \item{\code{last_response}}{List with raw response and parsed XML of the most recent response.}
 
-\item{\code{verbose}}{Logical, whether to print debug info.}
+    \item{\code{verbose}}{Logical, whether to print debug info.}
 
-\item{\code{persist_cookies}}{Logical, whether to preserve HTTP session cookies across requests.}
+    \item{\code{persist_cookies}}{Logical, whether to preserve HTTP session cookies across requests.}
 
-\item{\code{cookie_file}}{File path to the per-client cookie jar when \code{persist_cookies = TRUE}.}
-}
-\if{html}{\out{</div>}}
+    \item{\code{cookie_file}}{File path to the per-client cookie jar when \code{persist_cookies = TRUE}.}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-Client-new}{\code{Client$new()}}
-\item \href{#method-Client-add_header}{\code{Client$add_header()}}
-\item \href{#method-Client-clear_headers}{\code{Client$clear_headers()}}
-\item \href{#method-Client-clear_cookies}{\code{Client$clear_cookies()}}
-\item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
-\item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
-\item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
-\item \href{#method-Client-print}{\code{Client$print()}}
-\item \href{#method-Client-describe_operation}{\code{Client$describe_operation()}}
-\item \href{#method-Client-clone}{\code{Client$clone()}}
-}
+  \itemize{
+    \item \href{#method-Client-initialize}{\code{Client$new()}}
+    \item \href{#method-Client-add_header}{\code{Client$add_header()}}
+    \item \href{#method-Client-clear_headers}{\code{Client$clear_headers()}}
+    \item \href{#method-Client-clear_cookies}{\code{Client$clear_cookies()}}
+    \item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
+    \item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
+    \item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
+    \item \href{#method-Client-print}{\code{Client$print()}}
+    \item \href{#method-Client-describe_operation}{\code{Client$describe_operation()}}
+    \item \href{#method-Client-clone}{\code{Client$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-Client-new"></a>}}
-\if{latex}{\out{\hypertarget{method-Client-new}{}}}
-\subsection{Method \code{new()}}{
-Initialize the Client.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$new(
+\if{html}{\out{<a id="method-Client-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-initialize}{}}}
+\subsection{\code{Client$new()}}{
+  Initialize the Client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$new(
   wsdl,
   port_def = NULL,
   factory = NULL,
@@ -123,190 +119,200 @@ Initialize the Client.
   config = NULL,
   persist_cookies = TRUE,
   cookie_file = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{wsdl}}{A WSDLParser instance.}
-
-\item{\code{port_def}}{A port definition list (optional).}
-
-\item{\code{factory}}{A TypeFactory instance (optional).}
-
-\item{\code{transport}}{A function taking an \code{httr2_request} and returning an \code{httr2_response}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{wsdl}}{A WSDLParser instance.}
+      \item{\code{port_def}}{A port definition list (optional).}
+      \item{\code{factory}}{A TypeFactory instance (optional).}
+      \item{\code{transport}}{A function taking an \code{httr2_request} and returning an \code{httr2_response}
 (default: \code{httr2::req_perform}).}
-
-\item{\code{verbose}}{Logical, whether to print debug info (default: FALSE).}
-
-\item{\code{config}}{Optional \code{httr2} request modifier function or configuration list (default: NULL).}
-
-\item{\code{persist_cookies}}{Logical; if \code{TRUE}, persist HTTP session cookies across
+      \item{\code{verbose}}{Logical, whether to print debug info (default: FALSE).}
+      \item{\code{config}}{Optional \code{httr2} request modifier function or configuration list (default: NULL).}
+      \item{\code{persist_cookies}}{Logical; if \code{TRUE}, persist HTTP session cookies across
 requests on this client using \code{httr2::req_cookie_preserve()} (default: \code{TRUE}).}
-
-\item{\code{cookie_file}}{Optional path to a Netscape cookie jar file; when \code{NULL} and
+      \item{\code{cookie_file}}{Optional path to a Netscape cookie jar file; when \code{NULL} and
 \code{persist_cookies = TRUE}, a dedicated temporary cookie file is created per client
 and removed on finalization (default: \code{NULL}).}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
-\if{html}{\out{</div>}}
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-add_header"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-add_header}{}}}
-\subsection{Method \code{add_header()}}{
-Add a SOAP header.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$add_header(node)}\if{html}{\out{</div>}}
+\subsection{\code{Client$add_header()}}{
+  Add a SOAP header.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$add_header(node)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{node}}{An \code{xml_node} object or a provider function returning an
+\code{xml_node} (or list of \code{xml_node}s) per request.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{node}}{An xml_node object representing the header.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-clear_headers"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-clear_headers}{}}}
-\subsection{Method \code{clear_headers()}}{
-Clear all attached SOAP headers.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$clear_headers()}\if{html}{\out{</div>}}
+\subsection{\code{Client$clear_headers()}}{
+  Clear all attached SOAP headers.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$clear_headers()}
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-clear_cookies"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-clear_cookies}{}}}
-\subsection{Method \code{clear_cookies()}}{
-Clear any persisted HTTP session cookies stored for this client.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$clear_cookies()}\if{html}{\out{</div>}}
+\subsection{\code{Client$clear_cookies()}}{
+  Clear any persisted HTTP session cookies stored for this client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$clear_cookies()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns \code{self}.
+  }
 }
 
-\subsection{Returns}{
-Invisibly returns \code{self}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-add_operation_method"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-add_operation_method}{}}}
-\subsection{Method \code{add_operation_method()}}{
-Add a method for an operation to the client.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$add_operation_method(op)}\if{html}{\out{</div>}}
+\subsection{\code{Client$add_operation_method()}}{
+  Add a method for an operation to the client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$add_operation_method(op)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{op}}{The operation definition.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{op}}{The operation definition.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-call_operation"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-call_operation}{}}}
-\subsection{Method \code{call_operation()}}{
-Call a SOAP operation.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$call_operation(op, args)}\if{html}{\out{</div>}}
+\subsection{\code{Client$call_operation()}}{
+  Call a SOAP operation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$call_operation(op, args)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{op}}{The operation definition.}
+      \item{\code{args}}{A list of arguments for the operation.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The result of the operation.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{op}}{The operation definition.}
-
-\item{\code{args}}{A list of arguments for the operation.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-The result of the operation.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-handle_fault"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-handle_fault}{}}}
-\subsection{Method \code{handle_fault()}}{
-Handle SOAP Faults.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$handle_fault(response, doc = NULL, call = parent.frame())}\if{html}{\out{</div>}}
+\subsection{\code{Client$handle_fault()}}{
+  Handle SOAP Faults.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$handle_fault(response, doc = NULL, call = parent.frame())}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{response}}{An \code{httr2_response} object.}
+      \item{\code{doc}}{Optional pre-parsed \code{xml_document} to reuse for fault inspection.}
+      \item{\code{call}}{Execution environment used for error call attribution.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{response}}{An \code{httr2_response} object.}
-
-\item{\code{doc}}{Optional pre-parsed \code{xml_document} to reuse for fault inspection.}
-
-\item{\code{call}}{Execution environment used for error call attribution.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-print"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-print}{}}}
-\subsection{Method \code{print()}}{
-Print a concise summary of the Client.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$print(...)}\if{html}{\out{</div>}}
+\subsection{\code{Client$print()}}{
+  Print a concise summary of the Client.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$print(...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{...}}{Additional arguments (unused).}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns \code{self}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{...}}{Additional arguments (unused).}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Invisibly returns \code{self}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-describe_operation"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-describe_operation}{}}}
-\subsection{Method \code{describe_operation()}}{
-Describe a SOAP operation.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$describe_operation(name)}\if{html}{\out{</div>}}
+\subsection{\code{Client$describe_operation()}}{
+  Describe a SOAP operation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$describe_operation(name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{Operation name to inspect.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns the structured operation description list.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{name}}{Operation name to inspect.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Invisibly returns the structured operation description list.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Client-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-Client-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{Client$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{Client$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }
