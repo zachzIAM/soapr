@@ -543,3 +543,117 @@ test_that("R/runtime-*.R and inst/templates/runtime/runtime-*.R canonical functi
     }
   }
 })
+
+test_that("dynamic and generated clients produce identical bodies for schema-driven serialization", {
+  wsdl_xml <- paste(
+    c(
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"',
+      '  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+      '  xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+      '  xmlns:tns="urn:ser-parity"',
+      '  targetNamespace="urn:ser-parity">',
+      "  <wsdl:types>",
+      '    <xsd:schema targetNamespace="urn:ser-parity" elementFormDefault="qualified">',
+      '      <xsd:complexType name="Line">',
+      "        <xsd:sequence>",
+      '          <xsd:element name="Sku" type="xsd:string"/>',
+      '          <xsd:element name="Qty" type="xsd:int"/>',
+      "        </xsd:sequence>",
+      "      </xsd:complexType>",
+      '      <xsd:element name="Ping">',
+      "        <xsd:complexType>",
+      "          <xsd:sequence>",
+      '            <xsd:element name="A" type="xsd:string"/>',
+      '            <xsd:element name="Amount" type="xsd:int"/>',
+      '            <xsd:element name="Ids" type="xsd:int" minOccurs="0" maxOccurs="unbounded"/>',
+      '            <xsd:element name="Opt" type="xsd:string" minOccurs="0"/>',
+      '            <xsd:element name="L" type="tns:Line" minOccurs="0"/>',
+      "          </xsd:sequence>",
+      "        </xsd:complexType>",
+      "      </xsd:element>",
+      '      <xsd:element name="PingResponse">',
+      "        <xsd:complexType>",
+      "          <xsd:sequence>",
+      '            <xsd:element name="Ok" type="xsd:boolean"/>',
+      "          </xsd:sequence>",
+      "        </xsd:complexType>",
+      "      </xsd:element>",
+      "    </xsd:schema>",
+      "  </wsdl:types>",
+      '  <wsdl:message name="PingIn"><part name="parameters" element="tns:Ping"/></wsdl:message>',
+      '  <wsdl:message name="PingOut"><part name="parameters" element="tns:PingResponse"/></wsdl:message>',
+      '  <wsdl:portType name="SerParityPortType">',
+      '    <wsdl:operation name="Ping">',
+      '      <wsdl:input message="tns:PingIn"/>',
+      '      <wsdl:output message="tns:PingOut"/>',
+      "    </wsdl:operation>",
+      "  </wsdl:portType>",
+      '  <wsdl:binding name="SerParityBinding" type="tns:SerParityPortType">',
+      '    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+      '    <wsdl:operation name="Ping">',
+      '      <soap:operation soapAction="urn:ser-parity/Ping" style="document"/>',
+      '      <wsdl:input><soap:body use="literal"/></wsdl:input>',
+      '      <wsdl:output><soap:body use="literal"/></wsdl:output>',
+      "    </wsdl:operation>",
+      "  </wsdl:binding>",
+      '  <wsdl:service name="SerParityService">',
+      '    <wsdl:port name="SerParityPort" binding="tns:SerParityBinding">',
+      '      <soap:address location="http://example.org/ser-parity"/>',
+      "    </wsdl:port>",
+      "  </wsdl:service>",
+      "</wsdl:definitions>"
+    ),
+    collapse = "\n"
+  )
+
+  wsdl <- tempfile(fileext = ".wsdl")
+  writeLines(wsdl_xml, wsdl)
+  on.exit(unlink(wsdl), add = TRUE)
+
+  pkg_root <- tempfile("soapr_ser_parity_")
+  dir.create(pkg_root)
+  on.exit(unlink(pkg_root, recursive = TRUE), add = TRUE)
+  pkg_dir <- file.path(pkg_root, "SerParityPkg")
+  soap_generate(wsdl, package_name = "SerParityPkg", path = pkg_root, quiet = TRUE)
+  pkgload::load_all(pkg_dir, quiet = TRUE)
+  on.exit(pkgload::unload("SerParityPkg"), add = TRUE)
+
+  tx <- function(req) {
+    resp <- paste0(
+      '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">',
+      '<soap:Body><PingResponse xmlns="urn:ser-parity"><Ok>true</Ok></PingResponse></soap:Body>',
+      "</soap:Envelope>"
+    )
+    httr2::response(
+      status_code = 200L,
+      url = req$url,
+      headers = list(`Content-Type` = "text/xml; charset=utf-8"),
+      body = charToRaw(resp)
+    )
+  }
+
+  dyn_svc <- soap_client(wsdl, transport = tx)
+  stat_cli <- SerParityPkg::new_client(transport = tx)
+
+  stat_line <- SerParityPkg::TypeFactory$new()$Line(Sku = "x", Qty = 3)
+  stat_line$Sku <- NULL
+  stat_line$Sku <- "x"
+
+  dyn_svc$client$Ping(
+    L = list(Qty = 3, Sku = "x"),
+    Opt = character(0),
+    Ids = c(1, 2, 3),
+    Amount = 100000,
+    A = "a"
+  )
+  stat_cli$Ping(
+    A = "a",
+    Amount = 100000,
+    Ids = c(1, 2, 3),
+    Opt = character(0),
+    L = stat_line
+  )
+
+  expect_identical(dyn_svc$client$last_request$body, stat_cli$last_request$body)
+})

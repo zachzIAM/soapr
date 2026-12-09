@@ -79,6 +79,46 @@ xsd_collect_compositor_elems <- function(container, in_choice = FALSE, inherited
 
 xsd_parse_simple_type <- function(node, schema_ns, schema_meta = NULL, schemas = NULL) {
   owner_tns <- xsd_non_empty_scalar(schema_meta$target_namespace)
+  list_node <- xml2::xml_find_first(node, "./xsd:list", schema_ns)
+  if (!is_xml_missing(list_node)) {
+    item_q <- xsd_resolve_attr_qname(
+      list_node,
+      "itemType",
+      schema_ns = schema_ns,
+      owner_tns = owner_tns,
+      schemas = schemas
+    )
+    item_type <- if (!is.null(item_q)) item_q$local else NA_character_
+    inline_st <- xml2::xml_find_first(list_node, "./xsd:simpleType", schema_ns)
+    values <- character(0)
+    if (is.na(item_type) && !is_xml_missing(inline_st)) {
+      inline_def <- xsd_parse_simple_type(inline_st, schema_ns, schema_meta = schema_meta, schemas = schemas)
+      item_type <- inline_def$base
+      item_q <- if (!is.null(inline_def$base_qname)) {
+        list(local = inline_def$base, qname = inline_def$base_qname, ns = inline_def$base_ns)
+      } else {
+        NULL
+      }
+      values <- inline_def$values %||% character(0)
+    }
+    res <- list(
+      kind = "simple",
+      base = item_type,
+      values = values,
+      is_list = TRUE
+    )
+    if (!is.null(item_q) && soap_is_nonempty_scalar(item_q$qname)) {
+      res$base_qname <- item_q$qname
+    }
+    if (!is.null(item_q) && soap_is_nonempty_scalar(item_q$ns)) {
+      res$base_ns <- item_q$ns
+    }
+    if (!is.null(owner_tns)) {
+      res$target_namespace <- owner_tns
+    }
+    return(res)
+  }
+
   restriction <- xml2::xml_find_first(node, "./xsd:restriction", schema_ns)
   bq <- if (!is_xml_missing(restriction)) {
     xsd_resolve_attr_qname(restriction, "base", schema_ns = schema_ns, owner_tns = owner_tns, schemas = schemas)

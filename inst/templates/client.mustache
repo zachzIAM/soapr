@@ -230,7 +230,12 @@ Client <- R6::R6Class(
       op_node <- xml2::xml_add_child(body, input_element)
       xml2::xml_attr(op_node, "xmlns") <- op_tns
 
-      for (arg_name in names(args)) {
+      arg_order <- if (!is.null(op_input_type$elements) && length(op_input_type$elements) > 0L) {
+        intersect(names(op_input_type$elements), names(args))
+      } else {
+        names(args)
+      }
+      for (arg_name in arg_order) {
         arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
         build_xml_node(op_node, arg_name, args[[arg_name]], elem_def = arg_elem_def)
       }

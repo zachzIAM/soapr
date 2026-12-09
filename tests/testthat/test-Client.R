@@ -544,7 +544,7 @@ test_that("Client enum validation handles NULL optional values and multi-element
     "</xsd:simpleType>",
     '<xsd:element name="CheckEnum">',
     "<xsd:complexType><xsd:sequence>",
-    '<xsd:element name="Priority" type="tns:PriorityEnum" minOccurs="0"/>',
+    '<xsd:element name="Priority" type="tns:PriorityEnum" minOccurs="0" maxOccurs="unbounded"/>',
     "</xsd:sequence></xsd:complexType>",
     "</xsd:element>",
     '<xsd:element name="CheckEnumResponse">',
