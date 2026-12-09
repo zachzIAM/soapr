@@ -74,6 +74,8 @@ WSDLParser <- R6::R6Class(
     element_form_default = "unqualified",
     #' @field attribute_form_default The attributeFormDefault value (qualified/unqualified).
     attribute_form_default = "unqualified",
+    #' @field unsupported Character vector of detected unsupported WSDL/XSD constructs.
+    unsupported = character(0),
 
     #' @description
     #' Initialize the WSDLParser.
@@ -158,6 +160,7 @@ WSDLParser <- R6::R6Class(
         verbose = self$verbose
       )
       self$parse_schema_defaults()
+      self$detect_unsupported()
     },
 
     #' @description
@@ -249,12 +252,12 @@ WSDLParser <- R6::R6Class(
     },
 
     #' @description
-    #' Detect the SOAP protocol version ("1.1" or "1.2") for a binding.
+    #' Detect the protocol version ("1.1", "1.2", or "http" for non-SOAP HTTP
+    #' bindings) for a binding.
     #' @param binding_name The name of the binding.
-    #' @return Character string "1.1" or "1.2".
+    #' @return Character string "1.1", "1.2", or "http".
     get_binding_soap_version = function(binding_name) {
-      xpath <- sprintf("//wsdl:binding[@name='%s']", binding_name)
-      binding <- xml2::xml_find_first(self$doc, xpath, self$ns)
+      binding <- private$find_node_by_name("//wsdl:binding", binding_name)
       if (is_xml_missing(binding)) {
         return("1.1")
       }
@@ -263,6 +266,9 @@ WSDLParser <- R6::R6Class(
       }
       if (!is_xml_missing(xml2::xml_find_first(binding, "./soap:binding", self$ns))) {
         return("1.1")
+      }
+      if (!is_xml_missing(xml2::xml_find_first(binding, "./http:binding", self$ns))) {
+        return("http")
       }
       if (!is_xml_missing(xml2::xml_find_first(binding, "./wsdl:operation/soap12:operation", self$ns))) {
         return("1.2")
@@ -288,7 +294,7 @@ WSDLParser <- R6::R6Class(
         NULL
       }
 
-      if (!is.null(location) && grepl(":443", location) && grepl("^http:", location)) {
+      if (!is.null(location) && grepl(":443(/|$)", location) && grepl("^http:", location)) {
         location <- sub("^http:", "https:", location)
       }
       location
@@ -299,10 +305,17 @@ WSDLParser <- R6::R6Class(
     #' @param binding_name The name of the binding.
     #' @return A list of operations.
     get_operations = function(binding_name) {
-      xpath <- sprintf("//wsdl:binding[@name='%s']", binding_name)
-      binding <- xml2::xml_find_first(self$doc, xpath, self$ns)
+      binding <- private$find_node_by_name("//wsdl:binding", binding_name)
       if (is_xml_missing(binding)) {
         soap_abort_wsdl("Binding {.val {binding_name}} not found in WSDL.")
+      }
+
+      binding_style_node <- xml2::xml_find_first(binding, "./soap:binding | ./soap12:binding", self$ns)
+      binding_style <- if (!is_xml_missing(binding_style_node)) {
+        st <- xml2::xml_attr(binding_style_node, "style")
+        if (!is.na(st) && nzchar(st)) tolower(trimws(st)) else "document"
+      } else {
+        "document"
       }
 
       port_type_name <- self$strip_ns(xml2::xml_attr(binding, "type"))
@@ -320,18 +333,36 @@ WSDLParser <- R6::R6Class(
         } else {
           ""
         }
-        ops_meta[[name]] <- list(action = action)
+        op_style <- if (!is_xml_missing(soap_op)) {
+          st <- xml2::xml_attr(soap_op, "style")
+          if (!is.na(st) && nzchar(st)) tolower(trimws(st)) else binding_style
+        } else {
+          binding_style
+        }
+        body_node <- xml2::xml_find_first(op, "./wsdl:input/soap:body | ./wsdl:input/soap12:body", self$ns)
+        op_use <- if (!is_xml_missing(body_node)) {
+          u <- xml2::xml_attr(body_node, "use")
+          if (!is.na(u) && nzchar(u)) tolower(trimws(u)) else "literal"
+        } else {
+          "literal"
+        }
+        ops_meta[[name]] <- list(action = action, style = op_style, use = op_use)
       }
 
-      pt_xpath <- sprintf("//wsdl:portType[@name='%s']", port_type_name)
-      port_type <- xml2::xml_find_first(self$doc, pt_xpath, self$ns)
+      port_type <- private$find_node_by_name("//wsdl:portType", port_type_name)
       if (is_xml_missing(port_type)) {
         soap_abort_wsdl("PortType {.val {port_type_name}} not found in WSDL.")
       }
 
       pt_ops <- xml2::xml_find_all(port_type, "./wsdl:operation", self$ns)
-      ops <- purrr::map(pt_ops, function(op_node) {
+      seen_ops <- character(0)
+      ops <- list()
+      for (op_node in pt_ops) {
         op_name <- xml2::xml_attr(op_node, "name")
+        if (is.na(op_name) || !nzchar(op_name) || op_name %in% seen_ops) {
+          next
+        }
+        seen_ops <- c(seen_ops, op_name)
         input <- xml2::xml_find_first(op_node, "./wsdl:input", self$ns)
         output <- xml2::xml_find_first(op_node, "./wsdl:output", self$ns)
 
@@ -342,12 +373,11 @@ WSDLParser <- R6::R6Class(
           if (is.na(msg_name) || !nzchar(msg_name)) {
             return(list(local = NULL, qname = NULL))
           }
-          msg_xpath <- sprintf("//wsdl:message[@name='%s']", msg_name)
-          msg_node <- xml2::xml_find_first(self$doc, msg_xpath, self$ns)
+          msg_node <- private$find_node_by_name("//wsdl:message", msg_name)
           if (is_xml_missing(msg_node)) {
             soap_abort_wsdl("Message {.val {msg_name}} not found in WSDL.")
           }
-          part <- xml2::xml_find_first(msg_node, "./wsdl:part[@name='parameters']", self$ns)
+          part <- private$find_node_by_name("./wsdl:part", "parameters", root = msg_node)
           if (is_xml_missing(part)) {
             part <- xml2::xml_find_first(msg_node, "./wsdl:part", self$ns)
           }
@@ -363,10 +393,13 @@ WSDLParser <- R6::R6Class(
 
         in_part <- resolve_msg_part_element(input_msg)
         out_part <- resolve_msg_part_element(output_msg)
+        meta <- ops_meta[[op_name]]
 
-        list(
+        ops[[op_name]] <- list(
           name = op_name,
-          action = ops_meta[[op_name]]$action,
+          action = if (!is.null(meta)) meta$action else "",
+          style = if (!is.null(meta)) meta$style else binding_style,
+          use = if (!is.null(meta)) meta$use else "literal",
           input_message = input_msg,
           input_element = in_part$local,
           input_element_qname = in_part$qname,
@@ -375,13 +408,142 @@ WSDLParser <- R6::R6Class(
           output_element_qname = out_part$qname,
           documentation = self$parse_documentation(op_node)
         )
-      })
+      }
 
       if (length(ops) == 0) {
         soap_abort_wsdl("No operations found for PortType {.val {port_type_name}}.")
       }
 
-      purrr::set_names(ops, purrr::map_chr(ops, "name"))
+      ops
+    },
+
+    #' @description
+    #' Detect unsupported WSDL and XSD constructs and emit a single warning if any are found.
+    #' @return Character vector of detected unsupported constructs.
+    detect_unsupported = function() {
+      items <- character(0)
+
+      # 1. WSDL bindings: rpc style, encoded use, soap:header (skip non-SOAP http:binding)
+      bindings <- xml2::xml_find_all(self$doc, "//wsdl:binding", self$ns)
+      soap_port_types <- character(0)
+      for (b in bindings) {
+        b_name <- xml2::xml_attr(b, "name")
+        b_label <- if (!is.na(b_name) && nzchar(b_name)) b_name else "(unnamed)"
+        if (
+          !is_xml_missing(xml2::xml_find_first(b, "./http:binding", self$ns)) &&
+            is_xml_missing(xml2::xml_find_first(b, "./soap:binding | ./soap12:binding", self$ns))
+        ) {
+          next
+        }
+        pt_ref <- self$strip_ns(xml2::xml_attr(b, "type"))
+        if (!is.na(pt_ref) && nzchar(pt_ref)) {
+          soap_port_types <- c(soap_port_types, pt_ref)
+        }
+        sb <- xml2::xml_find_first(b, "./soap:binding | ./soap12:binding", self$ns)
+        b_style <- if (!is_xml_missing(sb)) tolower(trimws(xml2::xml_attr(sb, "style"))) else NA_character_
+        has_rpc_op <- any(tolower(trimws(xml2::xml_attr(
+          xml2::xml_find_all(b, "./wsdl:operation/soap:operation | ./wsdl:operation/soap12:operation", self$ns),
+          "style"
+        ))) == "rpc", na.rm = TRUE)
+        if (identical(b_style, "rpc") || has_rpc_op) {
+          items <- c(items, sprintf("rpc binding '%s'", b_label))
+        }
+        bodies <- xml2::xml_find_all(b, "./wsdl:operation/*/soap:body | ./wsdl:operation/*/soap12:body", self$ns)
+        if (any(tolower(trimws(xml2::xml_attr(bodies, "use"))) == "encoded", na.rm = TRUE)) {
+          items <- c(items, sprintf("encoded soap:body in binding '%s'", b_label))
+        }
+        hdrs <- xml2::xml_find_all(b, "./wsdl:operation/*/soap:header | ./wsdl:operation/*/soap12:header", self$ns)
+        if (length(hdrs) > 0L) {
+          items <- c(items, sprintf("soap:header in binding '%s'", b_label))
+        }
+      }
+
+      # 2. WSDL portTypes: overloaded operations & referenced SOAP message parts
+      port_types <- xml2::xml_find_all(self$doc, "//wsdl:portType", self$ns)
+      soap_msg_names <- character(0)
+      for (pt in port_types) {
+        pt_name <- xml2::xml_attr(pt, "name")
+        op_nodes <- xml2::xml_find_all(pt, "./wsdl:operation", self$ns)
+        op_names <- xml2::xml_attr(op_nodes, "name")
+        dups <- unique(op_names[duplicated(op_names) & !is.na(op_names)])
+        for (d in dups) {
+          items <- c(items, sprintf("overloaded operation '%s' in portType '%s'", d, pt_name))
+        }
+        if (pt_name %in% soap_port_types) {
+          io_nodes <- xml2::xml_find_all(pt, "./wsdl:operation/wsdl:input | ./wsdl:operation/wsdl:output", self$ns)
+          for (io in io_nodes) {
+            msg_ref <- self$strip_ns(xml2::xml_attr(io, "message"))
+            if (!is.na(msg_ref) && nzchar(msg_ref)) {
+              soap_msg_names <- c(soap_msg_names, msg_ref)
+            }
+          }
+        }
+      }
+
+      # 3. WSDL messages referenced by SOAP bindings: type= parts without element=
+      for (m_name in unique(soap_msg_names)) {
+        m <- private$find_node_by_name("//wsdl:message", m_name)
+        if (is_xml_missing(m)) {
+          next
+        }
+        parts <- xml2::xml_find_all(m, "./wsdl:part", self$ns)
+        for (p in parts) {
+          p_elem <- xml2::xml_attr(p, "element")
+          p_type <- xml2::xml_attr(p, "type")
+          if ((is.na(p_elem) || !nzchar(p_elem)) && !is.na(p_type) && nzchar(p_type)) {
+            p_name <- xml2::xml_attr(p, "name")
+            items <- c(items, sprintf("type= message part '%s' in message '%s'", p_name, m_name))
+          }
+        }
+      }
+
+      # 4. XSD schemas: attributeGroup, group, any, anyAttribute, substitutionGroup/abstract, union
+      for (entry in self$schemas) {
+        s_node <- entry$node
+        s_ns <- entry$ns
+        s_label <- if (soap_is_nonempty_scalar(entry$target_namespace)) {
+          entry$target_namespace
+        } else {
+          "(no targetNamespace)"
+        }
+        if (length(xml2::xml_find_all(s_node, ".//xsd:attributeGroup", s_ns)) > 0L) {
+          items <- c(items, sprintf("xsd:attributeGroup in schema '%s'", s_label))
+        }
+        if (length(xml2::xml_find_all(s_node, ".//xsd:group", s_ns)) > 0L) {
+          items <- c(items, sprintf("xsd:group in schema '%s'", s_label))
+        }
+        if (length(xml2::xml_find_all(s_node, ".//xsd:any", s_ns)) > 0L) {
+          items <- c(items, sprintf("xsd:any in schema '%s'", s_label))
+        }
+        if (length(xml2::xml_find_all(s_node, ".//xsd:anyAttribute", s_ns)) > 0L) {
+          items <- c(items, sprintf("xsd:anyAttribute in schema '%s'", s_label))
+        }
+        if (
+          length(xml2::xml_find_all(s_node, ".//*[@substitutionGroup]", s_ns)) > 0L ||
+            length(xml2::xml_find_all(s_node, ".//*[@abstract='true']", s_ns)) > 0L
+        ) {
+          items <- c(items, sprintf("xsd:substitutionGroup/abstract in schema '%s'", s_label))
+        }
+        if (length(xml2::xml_find_all(s_node, ".//xsd:union", s_ns)) > 0L) {
+          items <- c(items, sprintf("xsd:union in schema '%s'", s_label))
+        }
+      }
+
+      self$unsupported <- unique(items)
+      if (length(self$unsupported) > 0L) {
+        bullets <- stats::setNames(self$unsupported, rep("!", length(self$unsupported)))
+        cli::cli_warn(
+          soap_escape_cli_braces(c(
+            sprintf(
+              "WSDL/XSD contains %d unsupported construct(s) that may not behave as expected:",
+              length(self$unsupported)
+            ),
+            bullets
+          )),
+          class = "soapr_unsupported_warning"
+        )
+      }
+      self$unsupported
     },
 
     #' @description
@@ -461,6 +623,23 @@ WSDLParser <- R6::R6Class(
     #' @return The documentation text, or NULL.
     parse_documentation = function(node, schema_ns = self$ns) {
       wsdl_parse_documentation(node, schema_ns = schema_ns)
+    }
+  ),
+  private = list(
+    find_node_by_name = function(xpath_all, target_name, root = self$doc) {
+      if (is.null(target_name) || length(target_name) != 1L || is.na(target_name) || !nzchar(target_name)) {
+        return(xml2::xml_missing())
+      }
+      nodes <- xml2::xml_find_all(root, xpath_all, self$ns)
+      if (length(nodes) == 0L) {
+        return(xml2::xml_missing())
+      }
+      node_names <- xml2::xml_attr(nodes, "name")
+      idx <- which(!is.na(node_names) & node_names == target_name)
+      if (length(idx) == 0L) {
+        return(xml2::xml_missing())
+      }
+      nodes[[idx[[1L]]]]
     }
   )
 )

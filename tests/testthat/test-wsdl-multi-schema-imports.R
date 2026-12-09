@@ -190,7 +190,10 @@ test_that("WSDLParser resolves remote URL imports and breaks circular imports cl
   wsdl_path <- file.path(tmp_dir, "root.wsdl")
   writeLines(wsdl_xml, wsdl_path)
 
-  parser <- WSDLParser$new(wsdl_path)
+  expect_warning(
+    parser <- WSDLParser$new(wsdl_path),
+    class = "soapr_schema_fetch_warning"
+  )
   types <- parser$get_type_definitions()
   expect_true(all(c("TypeA", "TypeB") %in% names(types)))
   expect_length(parser$get_schemas(), 3L)

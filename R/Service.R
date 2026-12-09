@@ -137,7 +137,11 @@ Service <- R6::R6Class(
 
       # Select Port
       if (is.null(port_name)) {
-        port_def <- service_def$ports[[1]]
+        soap_port <- purrr::detect(
+          service_def$ports,
+          ~ identical(.x$soap_version, "1.1") || identical(.x$soap_version, "1.2")
+        )
+        port_def <- if (!is.null(soap_port)) soap_port else service_def$ports[[1]]
       } else {
         port_def <- purrr::detect(service_def$ports, ~ identical(.x$name, port_name))
         if (is.null(port_def)) {
@@ -242,8 +246,17 @@ Service <- R6::R6Class(
         }
         ep_line <- paste0(cli::style_dim("Endpoint:   "), endpoint)
         ops_line <- paste0(cli::style_dim("Operations: "), as.integer(n_ops))
+        info_lines <- c(svc_line, port_line, ep_line, ops_line)
+        n_unsup <- if (!is.null(self$wsdl$unsupported)) length(self$wsdl$unsupported) else 0L
+        if (n_unsup > 0L) {
+          unsup_line <- paste0(
+            cli::style_dim("Unsupported: "),
+            sprintf("%d construct(s) detected (see $wsdl$unsupported)", n_unsup)
+          )
+          info_lines <- c(info_lines, unsup_line)
+        }
         cli::cli_bullets(soap_escape_cli_braces(soap_named_chr(
-          c(svc_line, port_line, ep_line, ops_line),
+          info_lines,
           " "
         )))
       }))
