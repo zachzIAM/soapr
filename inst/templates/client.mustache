@@ -160,6 +160,31 @@ Client <- R6::R6Class(
     describe_operation = function(name) {
       op <- self$port_def$operations[[name]]
       soap_describe_operation(name, op, get_schema())
+    },
+
+    #' @description
+    #' Call a SOAP operation by WSDL operation name.
+    #' @param name The WSDL operation name.
+    #' @param ... Named arguments passed to the operation.
+    #' @return The result of the operation.
+    call = function(name, ...) {
+      if (!soap_is_nonempty_scalar(name)) {
+        soap_abort_type("{.arg name} must be a non-empty character string.", call = parent.frame())
+      }
+      op_meta <- self$port_def$operations[[name]]
+      if (is.null(op_meta)) {
+        valid_ops <- names(self$port_def$operations)
+        valid_str <- if (length(valid_ops) > 0L) paste(valid_ops, collapse = ", ") else "(none)"
+        soap_abort_type(
+          soap_escape_cli_braces(c(
+            sprintf("Unknown operation '%s'.", name),
+            "i" = paste0("Available operations: ", valid_str)
+          )),
+          call = parent.frame()
+        )
+      }
+      input_elem <- if (soap_is_nonempty_scalar(op_meta$input_element)) op_meta$input_element else name
+      private$call_operation(name, input_elem, list(...))
     }{{#has_operations}},{{/has_operations}}
     {{#operations}}
 
@@ -169,11 +194,11 @@ Client <- R6::R6Class(
       {{#arg_validations}}
       {{{.}}}
       {{/arg_validations}}
-      args <- {{{args_init}}}
+      .soapr_args <- {{{args_init}}}
       {{#arg_assignments}}
       {{{.}}}
       {{/arg_assignments}}
-      private$call_operation("{{{name}}}", "{{{input_element}}}", args)
+      self$.__enclos_env__$private$call_operation("{{{name}}}", "{{{input_element}}}", .soapr_args)
     }{{^last}},{{/last}}
     {{/operations}}
   ),

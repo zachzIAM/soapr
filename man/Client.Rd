@@ -96,6 +96,7 @@ unlink(tmp)
     \item \href{#method-Client-clear_headers}{\code{Client$clear_headers()}}
     \item \href{#method-Client-clear_cookies}{\code{Client$clear_cookies()}}
     \item \href{#method-Client-add_operation_method}{\code{Client$add_operation_method()}}
+    \item \href{#method-Client-call}{\code{Client$call()}}
     \item \href{#method-Client-call_operation}{\code{Client$call_operation()}}
     \item \href{#method-Client-handle_fault}{\code{Client$handle_fault()}}
     \item \href{#method-Client-print}{\code{Client$print()}}
@@ -196,15 +197,39 @@ and removed on finalization (default: \code{NULL}).}
   Add a method for an operation to the client.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{Client$add_operation_method(op)}
+    \preformatted{Client$add_operation_method(op, method_name = op$name)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{op}}{The operation definition.}
+      \item{\code{method_name}}{Optional R method name (defaults to \code{op$name}).}
     }
     \if{html}{\out{</div>}}
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Client-call"></a>}}
+\if{latex}{\out{\hypertarget{method-Client-call}{}}}
+\subsection{\code{Client$call()}}{
+  Call a SOAP operation by WSDL operation name.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Client$call(name, ...)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{name}}{The WSDL operation name.}
+      \item{\code{...}}{Named arguments passed to the operation.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The result of the operation.
   }
 }
 
