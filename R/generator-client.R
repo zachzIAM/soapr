@@ -60,20 +60,16 @@ gen_process_operation_args <- function(op_name, op_def, types) {
         is_complex <- TRUE
       }
 
+      # Keep omitted minOccurs optional in generated R function signatures for backwards compatibility;
+      # only explicit minOccurs > 0 or use = "required" omits the `= NA` default.
       is_optional <- TRUE
-      if (
-        !is.null(elem_def$use) &&
-          !is.na(elem_def$use) &&
-          elem_def$use == "required"
-      ) {
+      if (!is.null(elem_def$use) && !is.na(elem_def$use) && identical(elem_def$use, "required")) {
         is_optional <- FALSE
-      }
-      if (
-        !is.null(elem_def$minOccurs) &&
-          !is.na(elem_def$minOccurs) &&
-          as.integer(elem_def$minOccurs) > 0
-      ) {
-        is_optional <- FALSE
+      } else if (!is.null(elem_def$minOccurs) && !is.na(elem_def$minOccurs)) {
+        min_occ <- suppressWarnings(as.integer(elem_def$minOccurs))
+        if (length(min_occ) == 1L && !is.na(min_occ) && min_occ > 0L) {
+          is_optional <- FALSE
+        }
       }
 
       default_val <- if (is_optional) "NA" else ""
@@ -92,15 +88,23 @@ gen_process_operation_args <- function(op_name, op_def, types) {
           )
         )
       } else if (is_complex) {
-        validations <<- c(
-          validations,
+        is_rep <- soap_max_occurs_is_repeated(elem_def$maxOccurs)
+        val_call <- if (is_rep) {
+          sprintf(
+            'check_soap_type(%s, "%s", "%s", is_repeated = TRUE)',
+            r_elem,
+            gen_escape_r_string(expected_type_key),
+            gen_escape_r_string(elem_name)
+          )
+        } else {
           sprintf(
             'check_soap_type(%s, "%s", "%s")',
             r_elem,
             gen_escape_r_string(expected_type_key),
             gen_escape_r_string(elem_name)
           )
-        )
+        }
+        validations <<- c(validations, val_call)
       }
 
       p_doc <- gen_sanitize_roxygen_text(elem_def$documentation %||% paste(elem_name))

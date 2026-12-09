@@ -15,9 +15,9 @@
             UserAgent: string)
           - GetColumnNames(Owner: string, FullColumnName: boolean)
           - GetCalcServers()
-          - GetPositionsReport(Column: Column[], Grouping: Grouping,
+          - GetPositionsReport(Column: Column[], Grouping: Grouping[],
             CustomizeReportSetting: CustomizeReportSetting,
-            SortCriteria: SortCriteria)
+            SortCriteria: SortCriteria[])
           - GetPortfolioHistoryReport()
           - SubmitPositionsReport(Column: Column[], ReportSettings: KeyValue[])
           - SubmitRiskDecompReport(Column: Column[], ReportSettings: KeyValue[])

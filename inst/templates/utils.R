@@ -131,7 +131,7 @@ static_instantiate_complex <- function(factory, schema) {
     return(NULL)
   }
   cached_ctor <- static_make_ctor_cache(factory, schema)
-  function(t_name, obj, cand = NULL) {
+  function(t_name, obj, cand = NULL, validate = FALSE) {
     if (is.null(cand)) {
       cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
     }
@@ -139,10 +139,23 @@ static_instantiate_complex <- function(factory, schema) {
       return(NULL)
     }
     ctor <- cached_ctor(t_name, cand)
-    if (!is.null(ctor)) {
-      return(do.call(factory[[ctor]], obj))
+    if (is.null(ctor)) {
+      return(NULL)
     }
-    NULL
+    if (isFALSE(validate)) {
+      tdef <- cand$def
+      class(obj) <- c("soap_object", "list")
+      attr(obj, "soap_type") <- cand$local
+      if (soap_is_nonempty_scalar(cand$ns)) {
+        attr(obj, "soap_ns") <- cand$ns
+      }
+      attr(obj, "soap_attrs") <- names(tdef$attributes)
+      if (isTRUE(tdef$simple_content)) {
+        attr(obj, "soap_simple_content") <- if (!is.null(tdef$value_field)) tdef$value_field else "value"
+      }
+      return(obj)
+    }
+    do.call(factory[[ctor]], obj)
   }
 }
 
@@ -151,7 +164,13 @@ static_instantiate_leaf <- function(factory, schema = NULL) {
     return(NULL)
   }
   cached_ctor <- static_make_ctor_cache(factory, schema)
-  function(t_name, converted, cand = NULL) {
+  function(t_name, converted, cand = NULL, validate = FALSE) {
+    if (is.null(cand)) {
+      cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
+    }
+    if (isFALSE(validate) && !is.null(cand) && identical(cand$def$kind, "simple")) {
+      return(soap_as_value(converted, cand$local, cand$ns))
+    }
     ctor <- cached_ctor(t_name, cand)
     if (!is.null(ctor)) {
       arg_names <- names(formals(factory[[ctor]]))
@@ -196,14 +215,44 @@ extract_response_object <- function(content, schema, factory, output_element = N
 
 build_request <- soap_build_request
 
-check_soap_type <- function(obj, expected_type, arg_name, call = parent.frame()) {
+check_soap_type <- function(obj, expected_type, arg_name, is_repeated = FALSE, call = parent.frame()) {
   if (is.null(obj) || soap_is_nil(obj)) {
     return(invisible(TRUE))
   }
 
   if (is.list(obj) && !inherits(obj, "soap_object")) {
+    obj_names <- names(obj)
+    is_named <- !is.null(obj_names) && any(nzchar(obj_names))
+    if (is_named) {
+      return(invisible(TRUE))
+    }
+    if (!isTRUE(is_repeated)) {
+      if (length(obj) == 0L) {
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf(
+            "Argument '%s' expects a '%s' object, not an empty list().",
+            arg_name,
+            expected_type
+          )),
+          type_name = expected_type,
+          call = call
+        )
+      }
+      if (length(obj) > 1L) {
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf(
+            "Argument '%s' accepts a single '%s' object, but got %d.",
+            arg_name,
+            expected_type,
+            length(obj)
+          )),
+          type_name = expected_type,
+          call = call
+        )
+      }
+    }
     for (i in seq_along(obj)) {
-      check_soap_type(obj[[i]], expected_type, sprintf("%s[[%d]]", arg_name, i), call = call)
+      check_soap_type(obj[[i]], expected_type, sprintf("%s[[%d]]", arg_name, i), is_repeated = FALSE, call = call)
     }
     return(invisible(TRUE))
   }

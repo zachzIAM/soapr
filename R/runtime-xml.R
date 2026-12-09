@@ -100,16 +100,7 @@ soap_elem_is_repeated <- function(elem_def) {
   if (is.null(elem_def)) {
     return(FALSE)
   }
-  max_occ <- elem_def$maxOccurs
-  if (is.null(max_occ) || length(max_occ) != 1L || is.na(max_occ)) {
-    return(FALSE)
-  }
-  max_str <- trimws(as.character(max_occ))
-  if (identical(max_str, "unbounded")) {
-    return(TRUE)
-  }
-  parsed <- suppressWarnings(as.numeric(max_str))
-  !is.na(parsed) && parsed > 1
+  soap_max_occurs_is_repeated(elem_def$maxOccurs)
 }
 
 soap_resolve_xsd_type_info <- function(type_key, schema = NULL, ns = NULL, visited = character(0)) {
@@ -513,15 +504,7 @@ soap_resolve_node_ns <- function(ns = NULL, element_form_default = "unqualified"
 }
 
 soap_elem_is_required <- function(elem_def) {
-  if (is.null(elem_def)) {
-    return(FALSE)
-  }
-  min_occ <- elem_def$minOccurs
-  if (is.null(min_occ) || length(min_occ) != 1L || is.na(min_occ) || !nzchar(trimws(as.character(min_occ)))) {
-    return(TRUE)
-  }
-  parsed <- suppressWarnings(as.integer(min_occ))
-  !is.na(parsed) && parsed > 0L
+  soap_item_is_required(elem_def)
 }
 
 soap_build_xml_node <- function(

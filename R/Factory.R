@@ -156,7 +156,7 @@ Factory <- R6::R6Class(
           obj[[attr_name]] <- data[[attr_name]]
         } else {
           default_val <- attr_def$default
-          if (!is.null(default_val)) {
+          if (!is.null(default_val) && length(default_val) == 1L && !is.na(default_val)) {
             obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
           } else {
             obj[[attr_name]] <- NA
@@ -172,9 +172,9 @@ Factory <- R6::R6Class(
           obj[[elem_name]] <- data[[elem_name]]
         } else {
           default_val <- elem_def$default
-          if (!is.null(default_val)) {
+          if (!is.null(default_val) && length(default_val) == 1L && !is.na(default_val)) {
             obj[[elem_name]] <- self$convert_builtin_type(default_val, elem_def$type)
-          } else if (soap_elem_is_repeated(elem_def)) {
+          } else if (soap_max_occurs_is_repeated(elem_def$maxOccurs)) {
             obj[[elem_name]] <- list()
           } else {
             obj[[elem_name]] <- NA
@@ -308,7 +308,7 @@ Factory <- R6::R6Class(
       invisible(NULL)
     },
 
-    create_from_candidate = function(cand, args) {
+    create_from_candidate = function(cand, args, validate = TRUE) {
       type_def <- cand$def
       local_name <- cand$local
       type_ns <- cand$ns
@@ -320,7 +320,7 @@ Factory <- R6::R6Class(
         if (!is.null(names(args)) && !is.null(args[["value"]])) {
           val <- args[["value"]]
         }
-        if (!is.null(type_def$values) && length(type_def$values) > 0L) {
+        if (isTRUE(validate) && !is.null(type_def$values) && length(type_def$values) > 0L) {
           soap_validate_enum(val, type_def$values, local_name)
         }
         return(soap_as_value(self$convert_builtin_type(val, base), local_name, type_ns))
@@ -331,7 +331,7 @@ Factory <- R6::R6Class(
         if (soap_is_nonempty_scalar(elem_target)) {
           target_cand <- soap_resolve_candidate(elem_target, schema = self$types, domain = "types_first")
           if (!is.null(target_cand) && !identical(target_cand$key, cand$key)) {
-            return(private$create_from_candidate(target_cand, args))
+            return(private$create_from_candidate(target_cand, args, validate = validate))
           }
         }
         arg_name <- type_def$name
@@ -348,13 +348,15 @@ Factory <- R6::R6Class(
       # Add attributes
       for (attr_name in names(type_def$attributes)) {
         attr_def <- type_def$attributes[[attr_name]]
-        private$validate_enum_field(attr_name, attr_def, args, arg_names, local_name)
+        if (isTRUE(validate)) {
+          private$validate_enum_field(attr_name, attr_def, args, arg_names, local_name)
+        }
 
         if (!is.null(args[[attr_name]])) {
           obj[[attr_name]] <- args[[attr_name]]
         } else {
           default_val <- attr_def$default
-          if (!is.null(default_val)) {
+          if (!is.null(default_val) && length(default_val) == 1L && !is.na(default_val)) {
             obj[[attr_name]] <- self$convert_builtin_type(default_val, attr_def$type)
           } else {
             obj[[attr_name]] <- NA
@@ -365,16 +367,18 @@ Factory <- R6::R6Class(
       # Add elements
       for (elem_name in names(type_def$elements)) {
         elem_def <- type_def$elements[[elem_name]]
-        private$validate_enum_field(elem_name, elem_def, args, arg_names, local_name)
+        if (isTRUE(validate)) {
+          private$validate_enum_field(elem_name, elem_def, args, arg_names, local_name)
+        }
 
         if (!is.null(args[[elem_name]])) {
           obj[[elem_name]] <- args[[elem_name]]
         } else {
           default_val <- elem_def$default
 
-          if (!is.null(default_val)) {
+          if (!is.null(default_val) && length(default_val) == 1L && !is.na(default_val)) {
             obj[[elem_name]] <- self$convert_builtin_type(default_val, elem_def$type)
-          } else if (!is.na(elem_def$maxOccurs) && elem_def$maxOccurs == "unbounded") {
+          } else if (soap_max_occurs_is_repeated(elem_def$maxOccurs)) {
             obj[[elem_name]] <- list()
           } else {
             obj[[elem_name]] <- NA
@@ -410,21 +414,21 @@ Factory <- R6::R6Class(
     make_deserialize_hooks = function() {
       schema <- self$types
       list(
-        instantiate_complex = function(t_name, obj, cand = NULL) {
+        instantiate_complex = function(t_name, obj, cand = NULL, validate = FALSE) {
           if (is.null(cand)) {
             cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
           }
           if (!is.null(cand) && identical(cand$def$kind, "complex")) {
-            return(private$create_from_candidate(cand, obj))
+            return(private$create_from_candidate(cand, obj, validate = validate))
           }
           NULL
         },
-        instantiate_leaf = function(t_name, converted, cand = NULL) {
+        instantiate_leaf = function(t_name, converted, cand = NULL, validate = FALSE) {
           if (is.null(cand)) {
             cand <- soap_resolve_candidate(t_name, schema = schema, domain = "types_first")
           }
           if (!is.null(cand)) {
-            return(private$create_from_candidate(cand, list(converted)))
+            return(private$create_from_candidate(cand, list(converted), validate = validate))
           }
           NULL
         }
