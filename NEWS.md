@@ -1,3 +1,8 @@
+# soapr 1.10.3 (2026-12-09)
+
+### Bug Fixes
+- harden Factory defaults, finite maxOccurs, lenient deserialization, and runtime type coercion (e5e02b5)
+
 # soapr 1.10.2 (2026-12-09)
 
 ### Bug Fixes
