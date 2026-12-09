@@ -39,6 +39,12 @@ soap_invoke <- function(
   record_fn = NULL,
   call = parent.frame()
 ) {
+  if (identical(op_meta$use, "encoded")) {
+    soap_abort_wsdl(
+      "Operation {.val {op_name}} uses rpc/encoded binding, which is not supported.",
+      call = call
+    )
+  }
   resolved_headers <- soap_materialize_headers(headers, op_name = op_name, call = call)
   envelope <- soap_build_envelope(
     soap_version = soap_version,

@@ -11,10 +11,14 @@ wsdl_extend_namespace <- function(ns) {
     http = "http://schemas.xmlsoap.org/wsdl/http/"
   )
 
-  current_ns <- as.character(ns)
+  current_ns <- if (length(ns) > 0L) {
+    stats::setNames(as.character(ns), names(ns))
+  } else {
+    character(0)
+  }
   combined <- c(current_ns, std_ns)
   combined <- combined[!duplicated(names(combined))]
-  combined[names(combined) != ""]
+  combined[!is.na(names(combined)) & nzchar(names(combined))]
 }
 
 wsdl_strip_ns <- function(str) {

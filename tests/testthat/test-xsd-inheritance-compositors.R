@@ -324,7 +324,10 @@ test_that("Existing real WSDLs extract choice and simpleContent types", {
   expect_true(isTRUE(bdt_types[["GroupDefinition"]]$simple_content))
   expect_identical(names(bdt_types[["GroupDefinition"]]$attributes), c("Bucket", "Owner", "Name"))
 
-  ec2 <- WSDLParser$new(test_path("testdata/valid_wsdls/aws-ec2.wsdl"))
+  expect_warning(
+    ec2 <- WSDLParser$new(test_path("testdata/valid_wsdls/aws-ec2.wsdl")),
+    class = "soapr_unsupported_warning"
+  )
   ec2_types <- ec2$get_type_definitions()
   expect_true("launchPermission" %in% names(ec2_types[["ModifyImageAttributeType"]]$elements))
   expect_identical(

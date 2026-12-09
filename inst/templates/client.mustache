@@ -83,7 +83,11 @@ Client <- R6::R6Class(
 
       # Select Port
       if (is.null(port)) {
-        self$port_name <- names(service_def$ports)[1]
+        soap_ports <- Filter(
+          function(p) identical(p$soap_version, "1.1") || identical(p$soap_version, "1.2"),
+          service_def$ports
+        )
+        self$port_name <- if (length(soap_ports) > 0L) names(soap_ports)[1] else names(service_def$ports)[1]
       } else {
         if (!port %in% names(service_def$ports)) {
           svc_nm <- self$service_name

@@ -117,8 +117,15 @@ wsdl_write_cached_bytes <- function(cache_file, raw_bytes, call = parent.frame()
   tmp <- tempfile("soapr_cache_", tmpdir = cache_parent, fileext = ".tmp")
   on.exit(unlink(tmp), add = TRUE)
   writeBin(raw_bytes, tmp)
-  if (!file.rename(tmp, cache_file)) {
-    file.copy(tmp, cache_file, overwrite = TRUE)
+  renamed <- suppressWarnings(file.rename(tmp, cache_file))
+  if (!isTRUE(renamed)) {
+    copied <- suppressWarnings(file.copy(tmp, cache_file, overwrite = TRUE))
+    if (!isTRUE(copied)) {
+      cli::cli_warn(
+        "Failed to write WSDL/schema cache file {.path {cache_file}}.",
+        class = "soapr_cache_write_warning"
+      )
+    }
   }
   invisible(NULL)
 }
@@ -302,7 +309,7 @@ wsdl_fetch_schema_doc <- function(
           cache_dir = cache_dir,
           cache_ttl = cache_ttl,
           force_refresh = force_refresh,
-          default_timeout = 5,
+          default_timeout = 30,
           check_cache = FALSE,
           verbose = verbose
         ))
@@ -316,10 +323,24 @@ wsdl_fetch_schema_doc <- function(
         return(wsdl_parse_xml_payload(res)$doc)
       }
       if (!file.exists(uri)) {
+        cli::cli_warn(
+          "External schema file not found: {.path {uri}}.",
+          class = "soapr_schema_fetch_warning"
+        )
         return(NULL)
       }
       xml2::read_xml(uri)
     },
-    error = function(e) NULL
+    error = function(e) {
+      cli::cli_warn(
+        soap_escape_cli_braces(sprintf(
+          "Failed to fetch or parse external schema '%s': %s",
+          uri,
+          conditionMessage(e)
+        )),
+        class = "soapr_schema_fetch_warning"
+      )
+      NULL
+    }
   )
 }

@@ -13,15 +13,33 @@ gen_resolve_input_element <- function(op_def, fallback_name) {
 
 gen_collect_all_operations <- function(wsdl) {
   all_ops <- list()
+  conflicts <- character(0)
   for (svc in wsdl$get_services()) {
     for (port in svc$ports) {
       ops <- wsdl$get_operations(port$binding)
       for (op_name in names(ops)) {
         if (is.null(all_ops[[op_name]])) {
           all_ops[[op_name]] <- ops[[op_name]]
+        } else {
+          existing <- all_ops[[op_name]]
+          cand <- ops[[op_name]]
+          existing_in <- soap_first_nonempty(existing$input_element_qname, existing$input_element) %||%
+            existing$input_message %||% ""
+          cand_in <- soap_first_nonempty(cand$input_element_qname, cand$input_element) %||%
+            cand$input_message %||% ""
+          if (!identical(existing_in, cand_in)) {
+            conflicts <- c(conflicts, op_name)
+          }
         }
       }
     }
+  }
+  if (length(conflicts) > 0L) {
+    conflicts <- unique(conflicts)
+    cli::cli_warn(soap_escape_cli_braces(sprintf(
+      "Operation(s) %s have conflicting definitions across ports; keeping the first binding.",
+      paste(sprintf("'%s'", conflicts), collapse = ", ")
+    )))
   }
   all_ops
 }
@@ -61,11 +79,9 @@ gen_process_operation_args <- function(op_name, op_def, types) {
       }
 
       # Keep omitted minOccurs optional in generated R function signatures for backwards compatibility;
-      # only explicit minOccurs > 0 or use = "required" omits the `= NA` default.
+      # only explicit minOccurs > 0 omits the `= NA` default.
       is_optional <- TRUE
-      if (!is.null(elem_def$use) && !is.na(elem_def$use) && identical(elem_def$use, "required")) {
-        is_optional <- FALSE
-      } else if (!is.null(elem_def$minOccurs) && !is.na(elem_def$minOccurs)) {
+      if (!is.null(elem_def$minOccurs) && !is.na(elem_def$minOccurs)) {
         min_occ <- suppressWarnings(as.integer(elem_def$minOccurs))
         if (length(min_occ) == 1L && !is.na(min_occ) && min_occ > 0L) {
           is_optional <- FALSE

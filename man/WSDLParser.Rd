@@ -4,11 +4,6 @@
 \alias{WSDLParser}
 \title{WSDL Parser}
 \description{
-WSDL Parser
-
-WSDL Parser
-}
-\details{
 Parses a WSDL 1.1 file or URL along with inline, imported (\code{<xsd:import>}),
 and included (\code{<xsd:include>}) XML Schemas to extract services, ports,
 bindings, operations (including \code{input_element} and \code{output_element}
@@ -54,65 +49,69 @@ unlink(tmp)
 
 }
 \section{Public fields}{
-\if{html}{\out{<div class="r6-fields">}}
-\describe{
-\item{\code{doc}}{The parsed XML document.}
+  \if{html}{\out{<div class="r6-fields">}}
+  \describe{
+    \item{\code{doc}}{The parsed XML document.}
 
-\item{\code{ns}}{The namespace definitions.}
+    \item{\code{ns}}{The namespace definitions.}
 
-\item{\code{source}}{The original WSDL file path or URL.}
+    \item{\code{source}}{The original WSDL file path or URL.}
 
-\item{\code{schemas}}{Per-schema metadata discovered across inline, imported, and included schemas.}
+    \item{\code{schemas}}{Per-schema metadata discovered across inline, imported, and included schemas.}
 
-\item{\code{schema_loader}}{Optional custom loader function(uri) for resolving external schemas.}
+    \item{\code{schema_loader}}{Optional custom loader function(uri) for resolving external schemas.}
 
-\item{\code{config}}{Optional httr2 request modifier function or configuration list.}
+    \item{\code{config}}{Optional httr2 request modifier function or configuration list.}
 
-\item{\code{fetcher}}{Optional transport function taking an httr2_request for remote WSDLs/XSDs.}
+    \item{\code{fetcher}}{Optional transport function taking an httr2_request for remote WSDLs/XSDs.}
 
-\item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL/XSD files.}
+    \item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL/XSD files.}
 
-\item{\code{cache_ttl}}{Maximum cache age in seconds before remote entries are re-fetched.}
+    \item{\code{cache_ttl}}{Maximum cache age in seconds before remote entries are re-fetched.}
 
-\item{\code{force_refresh}}{Logical, whether to bypass existing disk cache entries on this parse.}
+    \item{\code{force_refresh}}{Logical, whether to bypass existing disk cache entries on this parse.}
 
-\item{\code{verbose}}{Logical, whether to emit diagnostic messages during WSDL loading.}
+    \item{\code{verbose}}{Logical, whether to emit diagnostic messages during WSDL loading.}
 
-\item{\code{element_form_default}}{The elementFormDefault value (qualified/unqualified).}
+    \item{\code{element_form_default}}{The elementFormDefault value (qualified/unqualified).}
 
-\item{\code{attribute_form_default}}{The attributeFormDefault value (qualified/unqualified).}
-}
-\if{html}{\out{</div>}}
+    \item{\code{attribute_form_default}}{The attributeFormDefault value (qualified/unqualified).}
+
+    \item{\code{unsupported}}{Character vector of detected unsupported WSDL/XSD constructs.}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-WSDLParser-new}{\code{WSDLParser$new()}}
-\item \href{#method-WSDLParser-extend_namespace}{\code{WSDLParser$extend_namespace()}}
-\item \href{#method-WSDLParser-get_target_namespace}{\code{WSDLParser$get_target_namespace()}}
-\item \href{#method-WSDLParser-parse_schema_defaults}{\code{WSDLParser$parse_schema_defaults()}}
-\item \href{#method-WSDLParser-get_schemas}{\code{WSDLParser$get_schemas()}}
-\item \href{#method-WSDLParser-get_services}{\code{WSDLParser$get_services()}}
-\item \href{#method-WSDLParser-get_ports}{\code{WSDLParser$get_ports()}}
-\item \href{#method-WSDLParser-get_binding_soap_version}{\code{WSDLParser$get_binding_soap_version()}}
-\item \href{#method-WSDLParser-get_port_location}{\code{WSDLParser$get_port_location()}}
-\item \href{#method-WSDLParser-get_operations}{\code{WSDLParser$get_operations()}}
-\item \href{#method-WSDLParser-get_schema_registry}{\code{WSDLParser$get_schema_registry()}}
-\item \href{#method-WSDLParser-get_type_definitions}{\code{WSDLParser$get_type_definitions()}}
-\item \href{#method-WSDLParser-parse_complex_type}{\code{WSDLParser$parse_complex_type()}}
-\item \href{#method-WSDLParser-parse_simple_type}{\code{WSDLParser$parse_simple_type()}}
-\item \href{#method-WSDLParser-strip_ns}{\code{WSDLParser$strip_ns()}}
-\item \href{#method-WSDLParser-parse_documentation}{\code{WSDLParser$parse_documentation()}}
-\item \href{#method-WSDLParser-clone}{\code{WSDLParser$clone()}}
-}
+  \itemize{
+    \item \href{#method-WSDLParser-initialize}{\code{WSDLParser$new()}}
+    \item \href{#method-WSDLParser-extend_namespace}{\code{WSDLParser$extend_namespace()}}
+    \item \href{#method-WSDLParser-get_target_namespace}{\code{WSDLParser$get_target_namespace()}}
+    \item \href{#method-WSDLParser-parse_schema_defaults}{\code{WSDLParser$parse_schema_defaults()}}
+    \item \href{#method-WSDLParser-get_schemas}{\code{WSDLParser$get_schemas()}}
+    \item \href{#method-WSDLParser-get_services}{\code{WSDLParser$get_services()}}
+    \item \href{#method-WSDLParser-get_ports}{\code{WSDLParser$get_ports()}}
+    \item \href{#method-WSDLParser-get_binding_soap_version}{\code{WSDLParser$get_binding_soap_version()}}
+    \item \href{#method-WSDLParser-get_port_location}{\code{WSDLParser$get_port_location()}}
+    \item \href{#method-WSDLParser-get_operations}{\code{WSDLParser$get_operations()}}
+    \item \href{#method-WSDLParser-detect_unsupported}{\code{WSDLParser$detect_unsupported()}}
+    \item \href{#method-WSDLParser-get_schema_registry}{\code{WSDLParser$get_schema_registry()}}
+    \item \href{#method-WSDLParser-get_type_definitions}{\code{WSDLParser$get_type_definitions()}}
+    \item \href{#method-WSDLParser-parse_complex_type}{\code{WSDLParser$parse_complex_type()}}
+    \item \href{#method-WSDLParser-parse_simple_type}{\code{WSDLParser$parse_simple_type()}}
+    \item \href{#method-WSDLParser-strip_ns}{\code{WSDLParser$strip_ns()}}
+    \item \href{#method-WSDLParser-parse_documentation}{\code{WSDLParser$parse_documentation()}}
+    \item \href{#method-WSDLParser-clone}{\code{WSDLParser$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-WSDLParser-new"></a>}}
-\if{latex}{\out{\hypertarget{method-WSDLParser-new}{}}}
-\subsection{Method \code{new()}}{
-Initialize the WSDLParser.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$new(
+\if{html}{\out{<a id="method-WSDLParser-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-WSDLParser-initialize}{}}}
+\subsection{\code{WSDLParser$new()}}{
+  Initialize the WSDLParser.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$new(
   path_or_url,
   schema_loader = NULL,
   config = NULL,
@@ -121,333 +120,367 @@ Initialize the WSDLParser.
   cache_ttl = Inf,
   force_refresh = FALSE,
   verbose = FALSE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{path_or_url}}{Path or URL to the WSDL file.}
-
-\item{\code{schema_loader}}{Optional function taking a URI/path and returning an xml_document or XML string.}
-
-\item{\code{config}}{Optional \code{httr2} request modifier function or configuration list
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path_or_url}}{Path or URL to the WSDL file.}
+      \item{\code{schema_loader}}{Optional function taking a URI/path and returning an xml_document or XML string.}
+      \item{\code{config}}{Optional \code{httr2} request modifier function or configuration list
 used when fetching remote WSDLs and external XSD schemas.}
-
-\item{\code{fetcher}}{Optional transport function taking an \code{httr2_request} and returning an
+      \item{\code{fetcher}}{Optional transport function taking an \code{httr2_request} and returning an
 \code{httr2_response} (or an \code{xml_document} / XML string); defaults to
 \code{httr2::req_perform}.}
-
-\item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL and XSD documents
+      \item{\code{cache_dir}}{Optional directory path for caching fetched remote WSDL and XSD documents
 on disk keyed by URL, \code{TRUE} to use \code{tools::R_user_dir("soapr", which = "cache")},
 or \code{NULL} / \code{FALSE} to disable caching (default: \code{NULL}).}
-
-\item{\code{cache_ttl}}{Maximum cache entry age in seconds before re-fetching (must be positive
+      \item{\code{cache_ttl}}{Maximum cache entry age in seconds before re-fetching (must be positive
 numeric or \code{Inf}; default: \code{Inf}).}
-
-\item{\code{force_refresh}}{Logical; if \code{TRUE}, bypass existing disk cache entries during this
+      \item{\code{force_refresh}}{Logical; if \code{TRUE}, bypass existing disk cache entries during this
 parse and overwrite them with freshly fetched XML (default: \code{FALSE}).}
-
-\item{\code{verbose}}{Logical; if \code{TRUE} and disk caching is active, log cache hits and fetches
+      \item{\code{verbose}}{Logical; if \code{TRUE} and disk caching is active, log cache hits and fetches
 via \code{cli::cli_inform()} (default: \code{FALSE}).}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
-\if{html}{\out{</div>}}
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-extend_namespace"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-extend_namespace}{}}}
-\subsection{Method \code{extend_namespace()}}{
-Add standard namespaces if not present. We create a new vector combining document namespace
+\subsection{\code{WSDLParser$extend_namespace()}}{
+  Add standard namespaces if not present. We create a new vector combining document namespace
 and standard ones, prioritizing the document's namespace but ensure standard prefixes exist.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$extend_namespace(ns)}\if{html}{\out{</div>}}
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$extend_namespace(ns)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{ns}}{namespace node of WSDL document (e.g. obtained with \code{xml2::xml_ns})}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{ns}}{namespace node of WSDL document (e.g. obtained with \code{xml2::xml_ns})}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_target_namespace"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_target_namespace}{}}}
-\subsection{Method \code{get_target_namespace()}}{
-Get the target namespace of the WSDL.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_target_namespace()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_target_namespace()}}{
+  Get the target namespace of the WSDL.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_target_namespace()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The target namespace URI.
+  }
 }
 
-\subsection{Returns}{
-The target namespace URI.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-parse_schema_defaults"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-parse_schema_defaults}{}}}
-\subsection{Method \code{parse_schema_defaults()}}{
-Parse schema defaults (elementFormDefault, attributeFormDefault) from the WSDL schemas.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_schema_defaults()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$parse_schema_defaults()}}{
+  Parse schema defaults (elementFormDefault, attributeFormDefault) from the WSDL schemas.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$parse_schema_defaults()}
+    \if{html}{\out{</div>}}
+  }
 }
 
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_schemas"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_schemas}{}}}
-\subsection{Method \code{get_schemas()}}{
-Get metadata for all discovered schemas (inline, imported, and included).
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_schemas()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_schemas()}}{
+  Get metadata for all discovered schemas (inline, imported, and included).
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_schemas()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of schema metadata records with \code{target_namespace},
+\code{element_form_default}, \code{attribute_form_default}, \code{source}, and \code{kind}.
+  }
 }
 
-\subsection{Returns}{
-A list of schema metadata records with \code{target_namespace},
-\code{element_form_default}, \code{attribute_form_default}, \code{source}, and \code{kind}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_services"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_services}{}}}
-\subsection{Method \code{get_services()}}{
-Get a list of services defined in the WSDL.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_services()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_services()}}{
+  Get a list of services defined in the WSDL.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_services()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of services.
+  }
 }
 
-\subsection{Returns}{
-A list of services.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_ports"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_ports}{}}}
-\subsection{Method \code{get_ports()}}{
-Get a list of ports for a service.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_ports(service_node)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_ports()}}{
+  Get a list of ports for a service.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_ports(service_node)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{service_node}}{The service xml_node.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of ports.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{service_node}}{The service xml_node.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list of ports.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_binding_soap_version"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_binding_soap_version}{}}}
-\subsection{Method \code{get_binding_soap_version()}}{
-Detect the SOAP protocol version ("1.1" or "1.2") for a binding.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_binding_soap_version(binding_name)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_binding_soap_version()}}{
+  Detect the protocol version ("1.1", "1.2", or "http" for non-SOAP HTTP
+bindings) for a binding.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_binding_soap_version(binding_name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{binding_name}}{The name of the binding.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Character string "1.1", "1.2", or "http".
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{binding_name}}{The name of the binding.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Character string "1.1" or "1.2".
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_port_location"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_port_location}{}}}
-\subsection{Method \code{get_port_location()}}{
-Get the location of a service port.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_port_location(port_node)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_port_location()}}{
+  Get the location of a service port.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_port_location(port_node)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{port_node}}{The port xml_node.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of ports.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{port_node}}{The port xml_node.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list of ports.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_operations"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_operations}{}}}
-\subsection{Method \code{get_operations()}}{
-Get a list of operations for a binding.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_operations(binding_name)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_operations()}}{
+  Get a list of operations for a binding.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_operations(binding_name)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{binding_name}}{The name of the binding.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of operations.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{binding_name}}{The name of the binding.}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-WSDLParser-detect_unsupported"></a>}}
+\if{latex}{\out{\hypertarget{method-WSDLParser-detect_unsupported}{}}}
+\subsection{\code{WSDLParser$detect_unsupported()}}{
+  Detect unsupported WSDL and XSD constructs and emit a single warning if any are found.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$detect_unsupported()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Character vector of detected unsupported constructs.
+  }
 }
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list of operations.
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_schema_registry"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_schema_registry}{}}}
-\subsection{Method \code{get_schema_registry()}}{
-Get the namespace-qualified schema registry separating named types and global elements.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_schema_registry()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_schema_registry()}}{
+  Get the namespace-qualified schema registry separating named types and global elements.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_schema_registry()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \code{soapr_schema_registry} list with \code{types}, \code{elements},
+\code{namespaces}, and \code{prefix_collisions}.
+  }
 }
 
-\subsection{Returns}{
-A \code{soapr_schema_registry} list with \code{types}, \code{elements},
-\code{namespaces}, and \code{prefix_collisions}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-get_type_definitions"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-get_type_definitions}{}}}
-\subsection{Method \code{get_type_definitions()}}{
-Get all type definitions across all WSDL, imported, and included schemas.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$get_type_definitions()}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$get_type_definitions()}}{
+  Get all type definitions across all WSDL, imported, and included schemas.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$get_type_definitions()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list of type definitions (with an attached \code{soapr_registry} attribute).
+  }
 }
 
-\subsection{Returns}{
-A list of type definitions (with an attached \code{soapr_registry} attribute).
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-parse_complex_type"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-parse_complex_type}{}}}
-\subsection{Method \code{parse_complex_type()}}{
-Parse a complexType node.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_complex_type(
+\subsection{\code{WSDLParser$parse_complex_type()}}{
+  Parse a complexType node.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$parse_complex_type(
   node,
   schema_ns = self$ns,
   type_name = NULL,
   visited = character(0),
   nested_collector = NULL,
   schema_meta = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{node}}{The complexType xml_node.}
-
-\item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
-
-\item{\code{type_name}}{Optional enclosing type name for scoping inline anonymous subtypes.}
-
-\item{\code{visited}}{Visited base type names to prevent inheritance cycles.}
-
-\item{\code{nested_collector}}{Optional environment collecting inline anonymous subtypes.}
-
-\item{\code{schema_meta}}{Optional schema metadata list (\code{target_namespace},
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{node}}{The complexType xml_node.}
+      \item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
+      \item{\code{type_name}}{Optional enclosing type name for scoping inline anonymous subtypes.}
+      \item{\code{visited}}{Visited base type names to prevent inheritance cycles.}
+      \item{\code{nested_collector}}{Optional environment collecting inline anonymous subtypes.}
+      \item{\code{schema_meta}}{Optional schema metadata list (\code{target_namespace},
 \code{element_form_default}, \code{attribute_form_default}).}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list representing the complex type.
+  }
 }
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list representing the complex type.
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-parse_simple_type"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-parse_simple_type}{}}}
-\subsection{Method \code{parse_simple_type()}}{
-Parse a simpleType node.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_simple_type(node, schema_ns = self$ns, schema_meta = NULL)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$parse_simple_type()}}{
+  Parse a simpleType node.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$parse_simple_type(node, schema_ns = self$ns, schema_meta = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{node}}{The simpleType xml_node.}
+      \item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
+      \item{\code{schema_meta}}{Optional schema metadata list.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list representing the simple type.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{node}}{The simpleType xml_node.}
-
-\item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
-
-\item{\code{schema_meta}}{Optional schema metadata list.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list representing the simple type.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-strip_ns"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-strip_ns}{}}}
-\subsection{Method \code{strip_ns()}}{
-Strip namespace prefix from a string.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$strip_ns(str)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$strip_ns()}}{
+  Strip namespace prefix from a string.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$strip_ns(str)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{str}}{The string to strip.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The string without the namespace prefix.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{str}}{The string to strip.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-The string without the namespace prefix.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-parse_documentation"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-parse_documentation}{}}}
-\subsection{Method \code{parse_documentation()}}{
-Parse documentation from a node.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$parse_documentation(node, schema_ns = self$ns)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$parse_documentation()}}{
+  Parse documentation from a node.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$parse_documentation(node, schema_ns = self$ns)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{node}}{The xml_node.}
+      \item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The documentation text, or NULL.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{node}}{The xml_node.}
-
-\item{\code{schema_ns}}{Namespace vector to use for XPath queries on this schema.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-The documentation text, or NULL.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-WSDLParser-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-WSDLParser-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{WSDLParser$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{WSDLParser$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{WSDLParser$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }
