@@ -236,9 +236,9 @@ test_that("Dynamic and static clients emit compliant SOAP 1.1 and SOAP 1.2 envel
   expect_identical(stat11_res$Reply, "pong11")
 
   expect_identical(state$dyn_reqs[[1]]$headers[["Content-Type"]], "text/xml; charset=utf-8")
-  expect_identical(state$dyn_reqs[[1]]$headers[["SOAPAction"]], "http://example.com/soap11/Ping")
+  expect_identical(state$dyn_reqs[[1]]$headers[["SOAPAction"]], '"http://example.com/soap11/Ping"')
   expect_identical(state$stat_reqs[[1]]$headers[["Content-Type"]], "text/xml; charset=utf-8")
-  expect_identical(state$stat_reqs[[1]]$headers[["SOAPAction"]], "http://example.com/soap11/Ping")
+  expect_identical(state$stat_reqs[[1]]$headers[["SOAPAction"]], '"http://example.com/soap11/Ping"')
   expect_identical(
     unname(xml2::xml_ns(xml2::read_xml(state$dyn_reqs[[1]]$body))[["soap"]]),
     "http://schemas.xmlsoap.org/soap/envelope/"

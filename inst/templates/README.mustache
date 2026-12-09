@@ -72,11 +72,15 @@ client <- new_client(
 
 ### WS-Security
 
-Add WS-Security headers using `add_header`.
+Add WS-Security headers using `add_header` (either a static `xml_node` for `PasswordText` without a timestamp, or a per-request provider function such as `soapr::wsse_provider(...)` for `PasswordDigest` / timestamps):
 
 ```r
+# Static node (e.g. PasswordText without timestamp)
 header <- xml2::read_xml("<wsse:Security>...</wsse:Security>")
 client$add_header(header)
+
+# Or a per-request provider function
+client$add_header(function() soapr::wsse_username_token("user", "pass", "PasswordDigest", include_timestamp = TRUE))
 ```
 
 ### Mocking

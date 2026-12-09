@@ -38,6 +38,7 @@ reference:
       - XMLSerializer
       - WSSecurity
       - wsse_username_token
+      - wsse_provider
       - wsse_timestamp
       - soap_nil
       - print.soap_object

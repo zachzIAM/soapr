@@ -152,9 +152,10 @@ Client <- R6::R6Class(
 
     #' @description
     #' Add a SOAP header.
-    #' @param node An xml_node object representing the header.
+    #' @param node An \code{xml_node} object or a provider function returning an
+    #'   \code{xml_node} (or list of \code{xml_node}s) per request.
     add_header = function(node) {
-      self$headers <- c(self$headers, list(node))
+      self$headers <- c(self$headers, list(soap_validate_header(node)))
       invisible(self)
     },
 
@@ -191,26 +192,6 @@ Client <- R6::R6Class(
     call_operation = function(op, args) {
       soap_version <- self$port_def$soap_version %||% "1.1"
 
-      # Construct SOAP Envelope
-      envelope <- xml2::xml_new_root(
-        "soap:Envelope",
-        "xmlns:soap" = soap_envelope_ns(soap_version),
-        "xmlns:xsi" = "http://www.w3.org/2001/XMLSchema-instance",
-        "xmlns:xsd" = "http://www.w3.org/2001/XMLSchema",
-        "xmlns:tns" = self$target_namespace
-      )
-
-      # Add Headers if present
-      if (length(self$headers) > 0) {
-        header_node <- xml2::xml_add_child(envelope, "soap:Header")
-        for (h in self$headers) {
-          xml2::xml_add_child(header_node, h)
-        }
-      }
-
-      body <- xml2::xml_add_child(envelope, "soap:Body")
-
-      # Use default namespace for the operation wrapper element and its children
       input_elem <- if (
         !is.null(op$input_element) &&
           length(op$input_element) == 1L &&
@@ -221,24 +202,9 @@ Client <- R6::R6Class(
       } else {
         op$name
       }
-      # Reuse parsed type definitions cached on self$factory$types instead of
-      # reparsing the WSDL schema on every argument.
       types <- self$factory$types
       op_input_key <- soap_first_nonempty(op$input_element_qname, input_elem)
       op_input_type <- soap_lookup_op_element_type(types, op_input_key, fallback_name = input_elem)
-
-      op_tns <- if (
-        !is.null(op_input_type$target_namespace) &&
-          length(op_input_type$target_namespace) == 1L &&
-          !is.na(op_input_type$target_namespace) &&
-          nzchar(op_input_type$target_namespace)
-      ) {
-        op_input_type$target_namespace
-      } else {
-        self$target_namespace
-      }
-      op_node <- xml2::xml_add_child(body, input_elem)
-      xml2::xml_attr(op_node, "xmlns") <- op_tns
 
       if (!is.null(op_input_type) && identical(op_input_type$kind, "complex") && length(args) > 0L) {
         valid_args <- names(op_input_type$elements) %||% character(0)
@@ -267,17 +233,8 @@ Client <- R6::R6Class(
         }
       }
 
-      arg_order <- if (!is.null(op_input_type$elements) && length(op_input_type$elements) > 0L) {
-        intersect(names(op_input_type$elements), names(args))
-      } else {
-        names(args)
-      }
-
-      for (arg_name in arg_order) {
+      for (arg_name in names(args)) {
         arg_elem_def <- if (!is.null(op_input_type$elements)) op_input_type$elements[[arg_name]] else NULL
-
-        # Validate enums against cached schema type definitions.
-        # Prefer the operation input element's declared QName type, falling back to a top-level type matching arg_name.
         enum_cand <- if (
           !is.null(arg_elem_def$type) &&
             length(arg_elem_def$type) == 1L &&
@@ -302,69 +259,31 @@ Client <- R6::R6Class(
         ) {
           soap_validate_enum(args[[arg_name]], enum_type_def$values, arg_name, call = parent.frame())
         }
-
-        self$serializer$serialize(op_node, arg_name, args[[arg_name]], elem_def = arg_elem_def)
       }
 
-      # Make Request
-      action <- if (is.null(op$action) || length(op$action) != 1L || is.na(op$action)) "" else op$action
-      body_xml <- as.character(envelope)
-      if (isTRUE(self$verbose)) {
-        soap_log_request(
-          soap_version = soap_version,
-          endpoint = self$port_def$location,
-          action = action,
-          body_xml = body_xml
-        )
-      }
-
-      req <- soap_build_request(
+      soap_invoke(
         url = self$port_def$location,
-        action = action,
         soap_version = soap_version,
-        body_xml = body_xml,
+        op_name = op$name,
+        op_meta = op,
+        input_element = input_elem,
+        args = args,
+        schema = types,
+        headers = self$headers,
         config = self$config,
+        transport = self$transport,
         cookie_path = self$cookie_file,
-        call = parent.frame()
-      )
-      req_headers <- unclass(req$headers)
-      attr(req_headers, "redact") <- NULL
-
-      self$last_response <- NULL
-      self$last_request <- list(
-        url = req$url,
-        action = action,
-        soap_version = soap_version,
-        headers = req_headers,
-        body = body_xml
-      )
-
-      response <- self$transport(req)
-
-      parsed_xml <- tryCatch(self$serializer$deserialize_response(response), error = function(e) NULL)
-      self$last_response <- list(
-        response = response,
-        xml = parsed_xml
-      )
-
-      # Check for SOAP Fault
-      self$handle_fault(response, doc = parsed_xml, call = parent.frame())
-
-      # Parse Response
-      content <- if (!is.null(parsed_xml)) {
-        parsed_xml
-      } else {
-        self$serializer$deserialize_response(response, call = parent.frame())
-      }
-      if (isTRUE(self$verbose)) {
-        soap_log_response(soap_version = soap_version, response = response, content = content)
-      }
-
-      soap_extract_response_object(
-        content = content,
-        schema = self$factory$types,
+        verbose = self$verbose,
+        target_namespace = self$target_namespace,
+        element_form_default = self$serializer$element_form_default,
+        attribute_form_default = self$serializer$attribute_form_default,
+        target_namespace_prefix = self$serializer$target_namespace_prefix,
         deserialize_fn = function(node, type_name) self$factory$deserialize(node, type_name),
-        output_element = soap_first_nonempty(op$output_element_qname, op$output_element)
+        record_fn = function(last_request, last_response) {
+          self$last_request <- last_request
+          self$last_response <- last_response
+        },
+        call = parent.frame()
       )
     },
     #' @description

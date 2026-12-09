@@ -211,26 +211,29 @@ separation, `output_element` response matching, and cross-namespace
 
 Attach a `UsernameToken` (`PasswordText` or OASIS `PasswordDigest` with
 `Nonce`, `Created`, and optional `wsu:Timestamp`) SOAP header to either
-a dynamic client or a generated static client using
-`wsse_username_token()` and `wsse_timestamp()` (or `WSSecurity$new()`):
+a dynamic client or a generated static client using `wsse_provider()`
+(recommended for `PasswordDigest` and timestamps so every request gets a
+fresh `Nonce`, `Created`, and `Expires`) or static
+`wsse_username_token()` / `wsse_timestamp()` nodes (suitable for
+`PasswordText` without a timestamp):
 
 ``` r
-# Plaintext UsernameToken
+# Plaintext UsernameToken (static node is fine without a timestamp)
 sec_header <- wsse_username_token(
   username = "myuser",
   password = "mypassword",
   password_type = "PasswordText"
 )
 
-# Digest UsernameToken with Nonce, Created, and wsu:Timestamp (TTL = 300s)
-digest_header <- wsse_username_token(
+# Per-request PasswordDigest provider (fresh Nonce, Created, and wsu:Timestamp per call)
+digest_provider <- wsse_provider(
   username = "myuser",
   password = "mypassword",
   password_type = "PasswordDigest",
   include_timestamp = TRUE,
   ttl = 300
 )
-client$add_header(digest_header)
+client$add_header(digest_provider)
 ```
 
 ### Authenticated WSDL / XSD Fetching & Disk Caching

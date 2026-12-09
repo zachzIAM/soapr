@@ -137,6 +137,65 @@ soap_log_response <- function(soap_version, response, content) {
   invisible(NULL)
 }
 
+soap_validate_header <- function(header, call = parent.frame()) {
+  if (inherits(header, "xml_node") || is.function(header)) {
+    return(header)
+  }
+  soap_abort_type(
+    soap_escape_cli_braces(sprintf(
+      "SOAP header must be an {.cls xml_node} or a provider {.cls function}, not {.cls %s}.",
+      class(header)[1L]
+    )),
+    call = call
+  )
+}
+
+soap_materialize_headers <- function(headers, op_name = NULL, call = parent.frame()) {
+  if (is.null(headers) || length(headers) == 0L) {
+    return(list())
+  }
+  out <- list()
+  for (h in headers) {
+    resolved <- if (is.function(h)) {
+      if (length(formals(h)) > 0L) h(op_name) else h()
+    } else {
+      h
+    }
+    if (is.null(resolved)) {
+      next
+    }
+    items <- if (inherits(resolved, "xml_node")) {
+      list(resolved)
+    } else if (is.list(resolved)) {
+      resolved
+    } else {
+      soap_abort_type(
+        soap_escape_cli_braces(sprintf(
+          "SOAP header provider must return an {.cls xml_node}, list of {.cls xml_node}, or NULL; got {.cls %s}.",
+          class(resolved)[1L]
+        )),
+        call = call
+      )
+    }
+    for (item in items) {
+      if (is.null(item)) {
+        next
+      }
+      if (!inherits(item, "xml_node")) {
+        soap_abort_type(
+          soap_escape_cli_braces(sprintf(
+            "SOAP header must be an {.cls xml_node}, got {.cls %s}.",
+            class(item)[1L]
+          )),
+          call = call
+        )
+      }
+      out[[length(out) + 1L]] <- item
+    }
+  }
+  out
+}
+
 soap_build_request <- function(
   url,
   action = "",
@@ -154,7 +213,12 @@ soap_build_request <- function(
   if (identical(soap_version, "1.2")) {
     req <- httr2::req_headers(req, "Content-Type" = ct)
   } else {
-    req <- httr2::req_headers(req, SOAPAction = action_val, "Content-Type" = ct)
+    soap_action_hdr <- if (grepl('^".*"$', action_val)) {
+      action_val
+    } else {
+      sprintf('"%s"', action_val)
+    }
+    req <- httr2::req_headers(req, SOAPAction = soap_action_hdr, "Content-Type" = ct)
   }
   req <- httr2::req_body_raw(req, body_xml, type = ct)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
@@ -191,7 +255,7 @@ soap_deserialize_response <- function(response, call = parent.frame()) {
   }
 
   tryCatch(
-    xml2::read_xml(body_raw, encoding = "UTF-8"),
+    xml2::read_xml(body_raw),
     error = function(e) {
       soap_abort_response(
         "Failed to parse HTTP response body as XML.",

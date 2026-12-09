@@ -402,7 +402,8 @@ Generator <- R6::R6Class(
         "runtime-faults.R",
         "runtime-types.R",
         "runtime-deserialize.R",
-        "runtime-print.R"
+        "runtime-print.R",
+        "runtime-invoke.R"
       )
       runtime <- unlist(
         lapply(runtime_modules, function(mod) c(private$read_template("runtime", mod), "")),

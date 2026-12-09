@@ -250,26 +250,30 @@ test_that("soap_deserialize_response parses raw bytes once per call and handles 
   )
   expect_identical(xml2::xml_text(soap_deserialize_response(utf8_resp)), "caf\u00e9 \u20ac")
 
-  # 4. ISO-8859-1 prolog behaves identically under forced UTF-8 decoding
-  iso_utf8_raw <- charToRaw(enc2utf8('<?xml version="1.0" encoding="ISO-8859-1"?><root>caf\u00e9</root>'))
-  iso_utf8_resp <- httr2::response(
-    status_code = 200L,
-    headers = list("Content-Type" = "text/xml; charset=ISO-8859-1"),
-    body = iso_utf8_raw
-  )
-  expect_identical(xml2::xml_text(soap_deserialize_response(iso_utf8_resp)), "caf\u00e9")
-
-  iso_bad_raw <- c(
+  # 4. ISO-8859-1 prolog honors declared encoding via libxml2 auto-detection (#118)
+  iso_raw <- c(
     charToRaw('<?xml version="1.0" encoding="ISO-8859-1"?><root>caf'),
     as.raw(0xe9),
     charToRaw("</root>")
   )
-  iso_bad_resp <- httr2::response(
+  iso_resp <- httr2::response(
     status_code = 200L,
     headers = list("Content-Type" = "text/xml; charset=ISO-8859-1"),
-    body = iso_bad_raw
+    body = iso_raw
   )
-  expect_error(soap_deserialize_response(iso_bad_resp), "Failed to parse HTTP response body as XML\\.")
+  expect_identical(xml2::xml_text(soap_deserialize_response(iso_resp)), "caf\u00e9")
+
+  bad_utf8_raw <- c(
+    charToRaw('<?xml version="1.0" encoding="UTF-8"?><root>'),
+    as.raw(0xff),
+    charToRaw("</root>")
+  )
+  bad_utf8_resp <- httr2::response(
+    status_code = 200L,
+    headers = list("Content-Type" = "text/xml; charset=UTF-8"),
+    body = bad_utf8_raw
+  )
+  expect_error(soap_deserialize_response(bad_utf8_resp), "Failed to parse HTTP response body as XML\\.")
 
   # 5. HTTP 200 and HTTP 200/500 fault calls parse response body exactly once in both dynamic and static clients
   skip_if_not_installed("pkgload")
