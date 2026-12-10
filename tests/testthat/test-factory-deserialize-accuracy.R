@@ -189,6 +189,25 @@ test_that("#119, #107, #121: finite maxOccurs, lenient deserialization, type acc
     regexp = "Order"
   )
 
+  # Issue 107 + 127: soap_type_error falls back per node with optional lenient warning
+  type_err_hook <- function(t_name, obj, cand = NULL, validate = FALSE) {
+    soapr:::soap_abort_type("simulated type mismatch", type_name = t_name)
+  }
+  old_opt <- getOption("soapr.warn_lenient")
+  options(soapr.warn_lenient = TRUE)
+  on.exit(options(soapr.warn_lenient = old_opt), add = TRUE)
+  expect_warning(
+    lenient_obj <- soapr:::soap_deserialize(
+      node,
+      "Order",
+      dyn_svc$factory$types,
+      instantiate_complex = type_err_hook
+    ),
+    regexp = "Lenient deserialization fallback for type 'Order'"
+  )
+  expect_s3_class(lenient_obj, "soap_object")
+  expect_identical(attr(lenient_obj, "soap_type"), "Order")
+
   # Issue 121: dynamic deserialization of repeated plain lists and NULL xsi:nil retention
   dyn_xml <- paste0(
     '<Root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:tns="urn:acc">',

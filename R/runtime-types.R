@@ -6,6 +6,23 @@ soap_first_nonempty <- function(a, b = NULL) {
   if (soap_is_nonempty_scalar(a)) as.character(a) else b
 }
 
+soap_trim_ws <- function(x) {
+  if (length(x) == 1L && is.character(x) && !is.na(x)) {
+    if (
+      startsWith(x, " ") || endsWith(x, " ") ||
+        startsWith(x, "\t") || endsWith(x, "\t") ||
+        startsWith(x, "\n") || endsWith(x, "\n") ||
+        startsWith(x, "\r") || endsWith(x, "\r")
+    ) {
+      trimws(x)
+    } else {
+      x
+    }
+  } else {
+    trimws(x)
+  }
+}
+
 soap_xsd_ns_uri <- function() {
   "http://www.w3.org/2001/XMLSchema"
 }
@@ -24,12 +41,12 @@ soap_format_qname <- function(local_name, ns = NULL) {
   if (!soap_is_nonempty_scalar(local_name)) {
     return(NULL)
   }
-  loc <- trimws(as.character(local_name))
+  loc <- soap_trim_ws(as.character(local_name))
   if (grepl("^\\{[^}]+\\}.+$", loc)) {
     return(loc)
   }
   if (soap_is_nonempty_scalar(ns)) {
-    ns_str <- trimws(as.character(ns))
+    ns_str <- soap_trim_ws(as.character(ns))
     if (nzchar(ns_str)) {
       return(sprintf("{%s}%s", ns_str, loc))
     }
@@ -135,7 +152,7 @@ soap_node_ns_uri <- function(node) {
     return(NULL)
   }
   uri <- tryCatch(xml2::xml_find_chr(node, "namespace-uri(.)"), error = function(e) "")
-  if (soap_is_nonempty_scalar(uri)) trimws(uri) else NULL
+  if (soap_is_nonempty_scalar(uri)) soap_trim_ws(uri) else NULL
 }
 
 soap_resolve_xml_qname <- function(raw_qname, node = NULL, schema_ns = NULL) {
@@ -333,14 +350,56 @@ soap_build_domain_index <- function(registry, prefer_elements = FALSE) {
   )
 }
 
+soap_build_simple_base_index <- function(registry, types_first) {
+  simple_base <- list()
+  cands <- types_first$candidates
+  if (length(cands) == 0L) {
+    return(simple_base)
+  }
+
+  ns_map <- registry$namespaces
+  collisions <- names(registry$prefix_collisions)
+  unique_local <- types_first$unique_local
+
+  for (cand in cands) {
+    if (!identical(cand$kind, "simple")) {
+      next
+    }
+    resolved <- soap_resolve_base_type_walk(cand$key, schema = registry, ns = cand$ns)
+    simple_base[[cand$key]] <- resolved
+
+    loc <- cand$local
+    if (soap_is_nonempty_scalar(loc) && !identical(loc, cand$key)) {
+      u_idx <- unique_local[[loc]]
+      if (!is.null(u_idx) && identical(cands[[u_idx]]$key, cand$key)) {
+        simple_base[[loc]] <- resolved
+      }
+    }
+
+    if (soap_is_nonempty_scalar(cand$ns) && length(ns_map) > 0L) {
+      matched_prefixes <- names(ns_map)[as.character(ns_map) == cand$ns]
+      for (p in matched_prefixes) {
+        if (soap_is_nonempty_scalar(p) && !(p %in% collisions)) {
+          simple_base[[paste0(p, ":", loc)]] <- resolved
+        }
+      }
+    }
+  }
+
+  simple_base
+}
+
 soap_index_registry <- function(registry) {
   if (is.null(registry) || !is.list(registry)) {
     return(registry)
   }
+  types_first <- soap_build_domain_index(registry, prefer_elements = FALSE)
+  elements_first <- soap_build_domain_index(registry, prefer_elements = TRUE)
   registry$indices <- list(
-    types_first = soap_build_domain_index(registry, prefer_elements = FALSE),
-    elements_first = soap_build_domain_index(registry, prefer_elements = TRUE)
+    types_first = types_first,
+    elements_first = elements_first
   )
+  registry$indices$simple_base <- soap_build_simple_base_index(registry, types_first)
   registry
 }
 
@@ -523,7 +582,16 @@ soap_max_occurs_is_repeated <- function(max_occurs) {
   if (is.null(max_occurs) || length(max_occurs) != 1L || is.na(max_occurs)) {
     return(FALSE)
   }
-  max_str <- trimws(as.character(max_occurs))
+  if (is.numeric(max_occurs)) {
+    return(max_occurs > 1)
+  }
+  if (identical(max_occurs, "unbounded")) {
+    return(TRUE)
+  }
+  if (identical(max_occurs, "1") || identical(max_occurs, "0")) {
+    return(FALSE)
+  }
+  max_str <- soap_trim_ws(as.character(max_occurs))
   if (identical(max_str, "unbounded")) {
     return(TRUE)
   }
@@ -540,7 +608,7 @@ soap_item_is_required <- function(item_def) {
   }
   if ("minOccurs" %in% names(item_def)) {
     min_occ <- item_def$minOccurs
-    if (is.null(min_occ) || length(min_occ) != 1L || is.na(min_occ) || !nzchar(trimws(as.character(min_occ)))) {
+    if (is.null(min_occ) || length(min_occ) != 1L || is.na(min_occ) || !nzchar(soap_trim_ws(as.character(min_occ)))) {
       return(TRUE)
     }
     parsed <- suppressWarnings(as.integer(min_occ))
@@ -665,7 +733,7 @@ soap_resolve_candidate <- function(
 
   pq <- soap_parse_qname(name)
   has_ns <- soap_is_nonempty_scalar(ns)
-  target_ns <- if (has_ns) trimws(as.character(ns)) else NULL
+  target_ns <- if (has_ns) soap_trim_ws(as.character(ns)) else NULL
   if (has_ns && !is.null(pq) && !is.null(pq$ns) && !identical(pq$ns, target_ns)) {
     pq_ns <- pq$ns
     pq_loc <- pq$local
@@ -1036,7 +1104,7 @@ soap_parse_xsd_date <- function(val) {
       if (is.na(s)) {
         return(NA_real_)
       }
-      s <- trimws(s)
+      s <- soap_trim_ws(s)
       if (!nzchar(s)) {
         return(NA_real_)
       }
@@ -1066,7 +1134,7 @@ soap_parse_xsd_datetime <- function(val) {
       if (is.na(s)) {
         return(NA_real_)
       }
-      s <- trimws(s)
+      s <- soap_trim_ws(s)
       if (!nzchar(s)) {
         return(NA_real_)
       }
@@ -1103,7 +1171,7 @@ soap_parse_nonneg_integer <- function(val) {
     return(val)
   }
   parsed_int <- suppressWarnings(as.integer(val))
-  non_na_input <- !is.na(val) & nzchar(trimws(as.character(val)))
+  non_na_input <- !is.na(val) & nzchar(soap_trim_ws(as.character(val)))
   if (any(non_na_input & is.na(parsed_int))) {
     return(bit64::as.integer64(val))
   }
@@ -1150,7 +1218,7 @@ soap_convert_builtin_type <- function(val, type_name) {
       } else if (is.logical(val)) {
         val
       } else {
-        val_chr <- tolower(trimws(as.character(val)))
+        val_chr <- tolower(soap_trim_ws(as.character(val)))
         res <- rep(NA, length(val_chr))
         res[!is.na(val) & (val_chr == "true" | val_chr == "1")] <- TRUE
         res[!is.na(val) & (val_chr == "false" | val_chr == "0")] <- FALSE
