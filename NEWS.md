@@ -1,3 +1,8 @@
+# soapr 1.10.5 (2026-12-10)
+
+### Bug Fixes
+- eliminate per-node trimws() and simpleType base lookups in deserialization (1ef76a0)
+
 # soapr 1.10.4 (2026-12-09)
 
 ### Bug Fixes

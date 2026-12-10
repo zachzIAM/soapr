@@ -1,7 +1,7 @@
 Type: Package
 Package: soapr
 Title: SOAP API Client Generator
-Version: 1.10.4
+Version: 1.10.5
 Authors@R: person("Zahari", "Zankov", email = "zach.zankov@gmail.com", role = c("aut", "cre", "cph"))
 Description: Parses Web Services Description Language (WSDL) and XML Schema
     definitions to inspect operations, run a dynamic Simple Object Access
