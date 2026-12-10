@@ -378,6 +378,78 @@ test_that("BDTI 5223-element static deserialization and negative ctor lookup hit
   expect_lte(qname_counter$n, 10L)
   expect_lte(ctor_counter$n, 3L)
 
+  # #127: deterministic trimws and soap_resolve_candidate call-count guards (after warm-up)
+  ns_base <- asNamespace("base")
+  trimws_stat <- new.env(parent = emptyenv())
+  trimws_stat$n <- 0L
+  inc_trimws_stat <- local({
+    e <- trimws_stat
+    function() e$n <- e$n + 1L
+  })
+  resolve_stat <- new.env(parent = emptyenv())
+  resolve_stat$n <- 0L
+  inc_resolve_stat <- local({
+    e <- resolve_stat
+    function() e$n <- e$n + 1L
+  })
+  trace("trimws", tracer = bquote(.(inc_trimws_stat)()), print = FALSE, where = ns_base)
+  trace("soap_resolve_candidate", tracer = bquote(.(inc_resolve_stat)()), print = FALSE, where = ns_stat)
+  stat_res2 <- tryCatch(
+    ns_stat$extract_response_object(
+      doc,
+      schema = ns_stat$get_schema(),
+      factory = stat_factory,
+      output_element = "GetPortfolioTreeResponse"
+    ),
+    finally = {
+      try(untrace("trimws", where = ns_base), silent = TRUE)
+      try(untrace("soap_resolve_candidate", where = ns_stat), silent = TRUE)
+    }
+  )
+  expect_identical(stat_res2, stat_res)
+  expect_lte(trimws_stat$n, 10L)
+  expect_lte(resolve_stat$n, 2000L)
+
+  # Dynamic 5223-element warm-up + deterministic call-count guards
+  dyn_schema <- wsdl$get_type_definitions()
+  dyn_fac <- Factory$new(wsdl)
+  ns_soapr <- asNamespace("soapr")
+  dyn_warmup <- soap_extract_response_object(
+    doc,
+    schema = dyn_schema,
+    deserialize_fn = function(node, type_name) dyn_fac$deserialize(node, type_name),
+    output_element = "GetPortfolioTreeResponse"
+  )
+  trimws_dyn <- new.env(parent = emptyenv())
+  trimws_dyn$n <- 0L
+  inc_trimws_dyn <- local({
+    e <- trimws_dyn
+    function() e$n <- e$n + 1L
+  })
+  resolve_dyn <- new.env(parent = emptyenv())
+  resolve_dyn$n <- 0L
+  inc_resolve_dyn <- local({
+    e <- resolve_dyn
+    function() e$n <- e$n + 1L
+  })
+  trace("trimws", tracer = bquote(.(inc_trimws_dyn)()), print = FALSE, where = ns_base)
+  trace("soap_resolve_candidate", tracer = bquote(.(inc_resolve_dyn)()), print = FALSE, where = ns_soapr)
+  dyn_res2 <- tryCatch(
+    soap_extract_response_object(
+      doc,
+      schema = dyn_schema,
+      deserialize_fn = function(node, type_name) dyn_fac$deserialize(node, type_name),
+      output_element = "GetPortfolioTreeResponse"
+    ),
+    finally = {
+      try(untrace("trimws", where = ns_base), silent = TRUE)
+      try(untrace("soap_resolve_candidate", where = ns_soapr), silent = TRUE)
+    }
+  )
+  expect_identical(dyn_res2, dyn_warmup)
+  expect_lte(trimws_dyn$n, 10L)
+  expect_lte(resolve_dyn$n, 2000L)
+
   # Negative-result caching in static instantiator closures when factory lacks constructor
   partial_factory <- list(Unrelated = function(...) NULL)
   schema <- ns_stat$get_schema()
@@ -403,4 +475,78 @@ test_that("BDTI 5223-element static deserialization and negative ctor lookup hit
     }
     expect_equal(neg_counter$n, 1L)
   }, finally = try(untrace("resolve_static_factory_ctor", where = ns_stat), silent = TRUE))
+})
+
+test_that("#127: simple_base index matches uncached walk and stays isolated across schemas", {
+  wsdl_path <- testthat::test_path("testdata", "valid_wsdls", "BDTInteractive.xml")
+  skip_if_not(file.exists(wsdl_path), "BDTInteractive.xml fixture missing")
+
+  wsdl <- WSDLParser$new(wsdl_path)
+  schema <- wsdl$get_type_definitions()
+  reg <- attr(schema, "soapr_registry")
+  expect_false(is.null(reg$indices$simple_base))
+
+  for (cand in reg$indices$types_first$candidates) {
+    if (!identical(cand$kind, "simple")) {
+      next
+    }
+    expected_walk <- soapr:::soap_resolve_base_type_walk(cand$key, schema = schema, ns = cand$ns)
+    expect_identical(
+      soapr:::soap_resolve_simple_base_type(cand$key, schema = schema),
+      expected_walk
+    )
+    expect_identical(
+      soapr:::soap_resolve_simple_base_type(paste0("bdti:", cand$local), schema = schema),
+      expected_walk
+    )
+  }
+
+  # Two dynamic clients with identical simple-type QName but different base types stay isolated
+  make_wsdl <- function(base_type) {
+    tf <- tempfile(fileext = ".wsdl")
+    writeLines(
+      c(
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"',
+        '  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"',
+        '  xmlns:xsd="http://www.w3.org/2001/XMLSchema"',
+        '  xmlns:tns="urn:shared" targetNamespace="urn:shared">',
+        '  <wsdl:types><xsd:schema targetNamespace="urn:shared">',
+        '    <xsd:simpleType name="CodeType">',
+        sprintf('      <xsd:restriction base="%s"/>', base_type),
+        "    </xsd:simpleType>",
+        '    <xsd:element name="Echo" type="tns:CodeType"/>',
+        "  </xsd:schema></wsdl:types>",
+        '  <wsdl:message name="EchoIn"><wsdl:part name="parameters" element="tns:Echo"/></wsdl:message>',
+        '  <wsdl:message name="EchoOut"><wsdl:part name="parameters" element="tns:Echo"/></wsdl:message>',
+        '  <wsdl:portType name="PT"><wsdl:operation name="Echo">',
+        '    <wsdl:input message="tns:EchoIn"/><wsdl:output message="tns:EchoOut"/>',
+        "  </wsdl:operation></wsdl:portType>",
+        '  <wsdl:binding name="B" type="tns:PT">',
+        '    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>',
+        '    <wsdl:operation name="Echo"><soap:operation soapAction="Echo"/>',
+        '      <wsdl:input><soap:body use="literal"/></wsdl:input>',
+        '      <wsdl:output><soap:body use="literal"/></wsdl:output>',
+        "    </wsdl:operation></wsdl:binding>",
+        '  <wsdl:service name="Svc"><wsdl:port name="Port" binding="tns:B">',
+        '    <soap:address location="http://localhost/echo"/>',
+        "  </wsdl:port></wsdl:service>",
+        "</wsdl:definitions>"
+      ),
+      tf
+    )
+    tf
+  }
+
+  w_int <- make_wsdl("xsd:int")
+  w_str <- make_wsdl("xsd:string")
+  on.exit(unlink(c(w_int, w_str)), add = TRUE)
+
+  svc_int <- soap_client(w_int, transport = function(req) stop("unused"))
+  svc_str <- soap_client(w_str, transport = function(req) stop("unused"))
+
+  base_int <- soapr:::soap_resolve_simple_base_type("{urn:shared}CodeType", schema = svc_int$factory$types)
+  base_str <- soapr:::soap_resolve_simple_base_type("{urn:shared}CodeType", schema = svc_str$factory$types)
+  expect_identical(base_int, "{http://www.w3.org/2001/XMLSchema}int")
+  expect_identical(base_str, "{http://www.w3.org/2001/XMLSchema}string")
 })

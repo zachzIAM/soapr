@@ -7,7 +7,7 @@ soap_is_xsi_nil <- function(node) {
   if (is.na(nil_attr)) {
     nil_attr <- xml2::xml_attr(node, "xsi:nil")
   }
-  !is.na(nil_attr) && tolower(trimws(nil_attr)) %in% c("true", "1")
+  !is.na(nil_attr) && tolower(soap_trim_ws(nil_attr)) %in% c("true", "1")
 }
 
 soap_invoke_instantiator <- function(fn, type_name, value, cand = NULL, validate = TRUE) {
@@ -22,10 +22,66 @@ soap_invoke_instantiator <- function(fn, type_name, value, cand = NULL, validate
   do.call(fn, args)
 }
 
-soap_instantiate_complex_safe <- function(instantiate_complex, type_key, obj, cand = NULL, type_label = type_key) {
+soap_wrap_instantiator <- function(fn, validate = FALSE) {
+  if (is.null(fn)) {
+    return(NULL)
+  }
+  fmls <- names(formals(fn))
+  has_cand <- "cand" %in% fmls
+  has_validate <- "validate" %in% fmls
+  if (has_cand && has_validate) {
+    function(type_name, value, cand = NULL) {
+      if (is.null(cand)) {
+        fn(type_name, value, validate = validate)
+      } else {
+        fn(type_name, value, cand = cand, validate = validate)
+      }
+    }
+  } else if (has_cand) {
+    function(type_name, value, cand = NULL) {
+      if (is.null(cand)) fn(type_name, value) else fn(type_name, value, cand = cand)
+    }
+  } else if (has_validate) {
+    function(type_name, value, cand = NULL) {
+      fn(type_name, value, validate = validate)
+    }
+  } else {
+    function(type_name, value, cand = NULL) {
+      fn(type_name, value)
+    }
+  }
+}
+
+soap_run_deserialize_guarded <- function(err_ctx, fn) {
   tryCatch(
-    soap_invoke_instantiator(instantiate_complex, type_key, obj, cand = cand, validate = FALSE),
-    soap_type_error = function(e) {
+    withCallingHandlers(
+      fn(),
+      soap_type_error = function(e) {
+        r <- findRestart("soap_lenient_fallback")
+        if (!is.null(r)) {
+          invokeRestart(r, e)
+        }
+      }
+    ),
+    error = function(e) {
+      if (inherits(e, "soapr_error")) {
+        stop(e)
+      }
+      soap_abort(
+        soap_escape_cli_braces(sprintf("Failed to instantiate SOAP type '%s'.", err_ctx$type_label)),
+        parent = e
+      )
+    }
+  )
+}
+
+soap_call_inst_lenient <- function(fn, type_key, val, cand = NULL, err_ctx = NULL, type_label = type_key) {
+  if (!is.null(err_ctx)) {
+    err_ctx$type_label <- type_label
+  }
+  withRestarts(
+    fn(type_key, val, cand = cand),
+    soap_lenient_fallback = function(e) {
       if (isTRUE(getOption("soapr.warn_lenient", FALSE))) {
         cli::cli_warn(soap_escape_cli_braces(sprintf(
           "Lenient deserialization fallback for type '%s': %s",
@@ -34,17 +90,11 @@ soap_instantiate_complex_safe <- function(instantiate_complex, type_key, obj, ca
         )))
       }
       NULL
-    },
-    error = function(e) {
-      soap_abort(
-        soap_escape_cli_braces(sprintf("Failed to instantiate SOAP type '%s'.", type_label)),
-        parent = e
-      )
     }
   )
 }
 
-soap_resolve_simple_base_type <- function(type_key, schema = NULL, ns = NULL) {
+soap_resolve_base_type_walk <- function(type_key, schema = NULL, ns = NULL) {
   cur <- type_key
   cur_ns <- ns
   visited <- character(0)
@@ -68,6 +118,31 @@ soap_resolve_simple_base_type <- function(type_key, schema = NULL, ns = NULL) {
   if (soap_is_nonempty_scalar(cur)) cur else "xsd:string"
 }
 
+soap_resolve_simple_base_type <- function(type_key, schema = NULL, ns = NULL) {
+  if (!soap_is_nonempty_scalar(type_key)) {
+    return("xsd:string")
+  }
+  if (
+    (is.null(ns) || identical(ns, "http://www.w3.org/2001/XMLSchema")) &&
+      (startsWith(type_key, "{http://www.w3.org/2001/XMLSchema}") ||
+         startsWith(type_key, "xsd:") ||
+         startsWith(type_key, "xs:"))
+  ) {
+    return(type_key)
+  }
+  if (is.null(ns) && !is.null(schema)) {
+    reg <- if (inherits(schema, "soapr_schema_registry")) schema else attr(schema, "soapr_registry")
+    sb <- if (!is.null(reg) && !is.null(reg$indices)) reg$indices$simple_base else NULL
+    if (!is.null(sb)) {
+      hit <- sb[[type_key]]
+      if (!is.null(hit)) {
+        return(hit)
+      }
+    }
+  }
+  soap_resolve_base_type_walk(type_key, schema = schema, ns = ns)
+}
+
 soap_resolve_xsi_type <- function(node, schema = NULL) {
   xsi_type <- xml2::xml_attr(
     node,
@@ -77,11 +152,11 @@ soap_resolve_xsi_type <- function(node, schema = NULL) {
   if (is.na(xsi_type)) {
     xsi_type <- xml2::xml_attr(node, "xsi:type")
   }
-  if (is.na(xsi_type) || !nzchar(trimws(xsi_type))) {
+  if (is.na(xsi_type) || !nzchar(soap_trim_ws(xsi_type))) {
     return(NULL)
   }
 
-  q <- soap_resolve_xml_qname(trimws(xsi_type), node = node)
+  q <- soap_resolve_xml_qname(soap_trim_ws(xsi_type), node = node)
   if (is.null(q)) {
     return(NULL)
   }
@@ -123,20 +198,42 @@ soap_deserialize_dynamic <- function(
   if (!is.null(schema) && (!inherits(schema, "soapr_schema_registry") || is.null(schema$indices))) {
     schema <- soap_as_registry(schema)
   }
+  inst_complex <- soap_wrap_instantiator(instantiate_complex, validate = FALSE)
+  inst_leaf <- soap_wrap_instantiator(instantiate_leaf, validate = FALSE)
+  err_ctx <- new.env(parent = emptyenv())
+  err_ctx$type_label <- type_name
+  soap_run_deserialize_guarded(err_ctx, function() {
+    soap_deserialize_dyn_impl(
+      node,
+      type_name,
+      schema,
+      inst_complex = inst_complex,
+      inst_leaf = inst_leaf,
+      cand = cand,
+      err_ctx = err_ctx
+    )
+  })
+}
 
+soap_deserialize_dyn_impl <- function(
+  node,
+  type_name,
+  schema,
+  inst_complex = NULL,
+  inst_leaf = NULL,
+  cand = NULL,
+  err_ctx = NULL
+) {
+  if (!is.null(err_ctx)) {
+    err_ctx$type_label <- type_name
+  }
   children <- xml2::xml_children(node)
 
   if (length(children) == 0L) {
     val <- xml2::xml_text(node)
     converted <- soap_convert_builtin_type(val, type_name)
-    if (!is.null(instantiate_leaf)) {
-      parsed <- soap_instantiate_complex_safe(
-        instantiate_leaf,
-        type_name,
-        converted,
-        cand = cand,
-        type_label = type_name
-      )
+    if (!is.null(inst_leaf)) {
+      parsed <- soap_call_inst_lenient(inst_leaf, type_name, converted, cand = cand, err_ctx = err_ctx)
       if (!is.null(parsed)) {
         return(parsed)
       }
@@ -159,13 +256,14 @@ soap_deserialize_dynamic <- function(
       }
     }
 
-    child_val <- soap_deserialize(
+    child_val <- soap_deserialize_internal(
       child,
       child_target,
       schema,
-      instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf,
-      cand = child_cand
+      inst_complex = inst_complex,
+      inst_leaf = inst_leaf,
+      cand = child_cand,
+      err_ctx = err_ctx
     )
 
     if (!local_child_name %in% names(res)) {
@@ -187,14 +285,8 @@ soap_deserialize_dynamic <- function(
     attributes(res) <- c(attributes(res), as.list(attrs))
   }
 
-  if (!is.null(instantiate_complex)) {
-    parsed <- soap_instantiate_complex_safe(
-      instantiate_complex,
-      type_name,
-      res,
-      cand = cand,
-      type_label = type_name
-    )
+  if (!is.null(inst_complex)) {
+    parsed <- soap_call_inst_lenient(inst_complex, type_name, res, cand = cand, err_ctx = err_ctx)
     if (!is.null(parsed) && inherits(parsed, "soap_object")) {
       return(parsed)
     }
@@ -219,6 +311,35 @@ soap_deserialize <- function(
 ) {
   if (!is.null(schema) && (!inherits(schema, "soapr_schema_registry") || is.null(schema$indices))) {
     schema <- soap_as_registry(schema)
+  }
+  inst_complex <- soap_wrap_instantiator(instantiate_complex, validate = FALSE)
+  inst_leaf <- soap_wrap_instantiator(instantiate_leaf, validate = FALSE)
+  err_ctx <- new.env(parent = emptyenv())
+  err_ctx$type_label <- type_name
+  soap_run_deserialize_guarded(err_ctx, function() {
+    soap_deserialize_internal(
+      node,
+      type_name,
+      schema,
+      inst_complex = inst_complex,
+      inst_leaf = inst_leaf,
+      cand = cand,
+      err_ctx = err_ctx
+    )
+  })
+}
+
+soap_deserialize_internal <- function(
+  node,
+  type_name,
+  schema,
+  inst_complex = NULL,
+  inst_leaf = NULL,
+  cand = NULL,
+  err_ctx = NULL
+) {
+  if (!is.null(err_ctx)) {
+    err_ctx$type_label <- type_name
   }
 
   xsi_type <- soap_resolve_xsi_type(node, schema)
@@ -278,13 +399,14 @@ soap_deserialize <- function(
       val <- xml2::xml_text(node)
       return(soap_convert_builtin_type(val, type_name))
     }
-    return(soap_deserialize_dynamic(
+    return(soap_deserialize_dyn_impl(
       node,
       type_name,
       schema,
-      instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf,
-      cand = NULL
+      inst_complex = inst_complex,
+      inst_leaf = inst_leaf,
+      cand = NULL,
+      err_ctx = err_ctx
     ))
   }
 
@@ -303,21 +425,23 @@ soap_deserialize <- function(
   if (identical(type_def$kind, "element")) {
     target_t <- soap_first_nonempty(type_def$type_qname, type_def$type)
     if (soap_is_nonempty_scalar(target_t) && !identical(target_t, cand$key) && !identical(target_t, type_name)) {
-      return(soap_deserialize(
+      return(soap_deserialize_internal(
         node,
         target_t,
         schema,
-        instantiate_complex = instantiate_complex,
-        instantiate_leaf = instantiate_leaf
+        inst_complex = inst_complex,
+        inst_leaf = inst_leaf,
+        err_ctx = err_ctx
       ))
     }
-    return(soap_deserialize_dynamic(
+    return(soap_deserialize_dyn_impl(
       node,
       cand$key,
       schema,
-      instantiate_complex = instantiate_complex,
-      instantiate_leaf = instantiate_leaf,
-      cand = cand
+      inst_complex = inst_complex,
+      inst_leaf = inst_leaf,
+      cand = cand,
+      err_ctx = err_ctx
     ))
   }
 
@@ -355,7 +479,7 @@ soap_deserialize <- function(
     base_type <- soap_resolve_simple_base_type(base_key, schema = schema, ns = type_def$base_ns)
     base_pq <- soap_parse_qname(base_type)
     base_local <- if (!is.null(base_pq)) base_pq$local else base_type
-    if (!nzchar(trimws(raw_text)) && !identical(base_local, "string")) {
+    if (!nzchar(soap_trim_ws(raw_text)) && !identical(base_local, "string")) {
       raw_text <- NA_character_
     }
     obj[[val_field]] <- soap_convert_builtin_type(raw_text, base_type)
@@ -380,13 +504,14 @@ soap_deserialize <- function(
     elem_target <- soap_first_nonempty(elem_def$type_qname, elem_def$type)
     elem_cand <- soap_resolve_candidate(elem_target, schema = schema, domain = "types_first")
     child_vals <- lapply(matching_children, function(child) {
-      soap_deserialize(
+      soap_deserialize_internal(
         child,
         elem_target,
         schema,
-        instantiate_complex = instantiate_complex,
-        instantiate_leaf = instantiate_leaf,
-        cand = elem_cand
+        inst_complex = inst_complex,
+        inst_leaf = inst_leaf,
+        cand = elem_cand,
+        err_ctx = err_ctx
       )
     })
 
@@ -400,12 +525,13 @@ soap_deserialize <- function(
     }
   }
 
-  if (!is.null(instantiate_complex)) {
-    parsed <- soap_instantiate_complex_safe(
-      instantiate_complex,
+  if (!is.null(inst_complex)) {
+    parsed <- soap_call_inst_lenient(
+      inst_complex,
       cand$key,
       obj,
       cand = cand,
+      err_ctx = err_ctx,
       type_label = cand$local
     )
     if (!is.null(parsed) && inherits(parsed, "soap_object")) {
